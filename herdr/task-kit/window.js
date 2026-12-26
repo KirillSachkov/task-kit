@@ -4,7 +4,7 @@ import { h_flex, v_flex, Input, InputState, ScrollHandle, Scrollbar } from 'gpui
 import { checking, closeOverlay, theme } from 'herdr';
 import { Detail } from './detail.js';
 import { ago, board, filters, tint } from './model.js';
-import { dot, empty, FONT, icon, iconButton, inside, labels, live, menu, pill, plain, pressed, progress, spinner, status, still } from './parts.js';
+import { dot, empty, FONT, hovered, icon, iconButton, inside, live, menu, pill, plain, pressed, progress, spinner, status, still, tools, undoing } from './parts.js';
 import { browse, change, dark, look, store, sync, watch } from './store.js';
 import { agoText, L } from './words.js';
 
@@ -89,6 +89,7 @@ export class Window {
       .child(h_flex().flex_1().min_h(0).items_stretch().bg(t.background)
         .child(m ? this.columns(t, m) : div().flex_1().p(20).child(spinner(18)))
         .children(m && this.detail.url ? [div().w(460).flex_none().min_h(0).border_l(1).border_color(t.border).bg(t.popover).child(this.detail.draw(t))] : []))
+      .children(undoing(t))
       .children(this.carried(t));
   }
   head(t, m) {
@@ -137,13 +138,14 @@ export class Window {
     const bar = x.total ? [kids.length ? still(h_flex().id(`tk-w-o-${x.id}`).h(20).mx(-5).px(5).gap(4).flex_none().items_center().rounded(5).cursor_pointer()).tooltip(open ? L('Fold the subtasks', 'Свернуть подзадачи') : L('Show the subtasks', 'Показать подзадачи')).hover(s => s.bg(t.selected).text_color(t.foreground))
       .on_click(pressed(() => (open ? this.open.delete(x.url) : this.open.add(x.url)))).child(icon(open ? 'chevron-down' : 'chevron-right', 11, t.muted)).child(progress(t, x)) : progress(t, x)] : [];
     const press = pressed(() => Date.now() - (this.dropped ?? 0) > 300 && this.show(x.url, at));
-    return v_flex().w_full().rounded(9).when(this.drag?.far && this.drag.task.url === x.url, d => d.opacity(0.4)).border_1().border_color(on ? t.accent : t.border).bg(t.popover)
+    return hovered(v_flex().id(`tk-w-h-${x.id}`), this, x).w_full().rounded(9).when(this.drag?.far && this.drag.task.url === x.url, d => d.opacity(0.4)).border_1().border_color(on ? t.accent : t.border).bg(t.popover)
       .child(menu(v_flex().id(`tk-w-k-${x.id}`), x).on_mouse_down('left', e => (this.drag = { task: x, from, x: e.position.x, y: e.position.y, far: false })).w_full().px(11).py(9).gap(7).rounded(9).cursor_pointer().hover(s => s.bg(t.hover)).active(s => s.bg(t.selected)).on_click(press)
         .child(div().w_full().line_height('19px').when(!x.open, d => d.text_color(t.muted)).child(x.title))
         .child(h_flex().w_full().gap(8).items_center().text_size(12).text_color(t.muted)
-          .child(h_flex().flex_1().min_w(0).flex_wrap().gap(8).items_center().child(div().flex_none().child(x.place.split('/').at(-1))).children(x.stranger ? [div().flex_none().text_color(t.working).child(L(`by ${x.author}`, `от ${x.author}`))] : []).children(bar).children(labels(t, x.labels, 2)))
+          .child(h_flex().flex_1().min_w(0).flex_wrap().gap(8).items_center().child(div().flex_none().child(x.place.split('/').at(-1))).children(x.stranger ? [div().flex_none().text_color(t.working).child(L(`by ${x.author}`, `от ${x.author}`))] : []).children(bar))
           .child(div().flex_none().text_color(t.dim).child(thread ? live(t, thread) : agoText(ago(x.at))))))
       .children(open ? [v_flex().w_full().pb(5).border_t(1).border_color(t.border).children(kids.map(k => menu(h_flex().id(`tk-w-u-${k.id}`), k).mx(4).px(7).py(6).gap(8).items_start().rounded(6).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.show(k.url, at)))
-        .child(h_flex().h(18).flex_none().items_center().child(status(t, k, 14))).child(div().flex_1().min_w(0).text_size(12.5).line_height('18px').child(k.title))))] : []);
+        .child(h_flex().h(18).flex_none().items_center().child(status(t, k, 14))).child(div().flex_1().min_w(0).text_size(12.5).line_height('18px').child(k.title))))] : [])
+      .children(this.drag?.far ? [] : tools(t, this, x));
   }
 }

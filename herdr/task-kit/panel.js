@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, InputState, ScrollHandle, Scrollbar } from 'gpui
 import { checking, layout, nextCommand, run, theme, window } from 'herdr';
 import { Detail } from './detail.js';
 import { ago, filters, ideas, issues, nested, search, sections, tiles, tint } from './model.js';
-import { bones, button, dot, empty, FONT, icon, iconButton, labels, live, menu, pill, plain, pressed, progress, rule, spinner, status, still, tab } from './parts.js';
+import { bones, button, dot, empty, FONT, hovered, icon, iconButton, live, menu, pill, plain, pressed, progress, rule, spinner, status, still, tab, tools, undoing } from './parts.js';
 import { browse, dark, keepFresh, look, SELF, showBoard, store, sync, tell, watch } from './store.js';
 import { agoText, L } from './words.js';
 
@@ -65,10 +65,10 @@ export class Panel {
       cx.stop_propagation();
       cx.notify();
     });
-    if (m && this.detail.url) return el.child(this.detail.draw(t));
+    if (m && this.detail.url) return el.child(div().flex_1().min_h(0).child(this.detail.draw(t))).children(undoing(t));
     return el.child(this.head(t, m)).children(m ? [this.field(t), this.words.value().trim() ? div().h(1).flex_none().bg(t.border) : this.tabs(t, m)] : [])
       .children(m && this.tab !== 'project' && !this.words.value().trim() ? [this.filter(t, m)] : [])
-      .children(store.error && m ? [this.trouble(t, store.error)] : []).child(this.body(t, m));
+      .children(store.error && m ? [this.trouble(t, store.error)] : []).child(this.body(t, m)).children(undoing(t));
   }
   trouble(t, text) {
     return h_flex().flex_none().px(16).py(8).gap(8).items_start().border_b(1).border_color(t.border).text_size(12.5).line_height('18px').child(div().pt(5).child(dot(t.ansi1, 7))).child(div().flex_1().min_w(0).child(text));
@@ -148,7 +148,12 @@ export class Panel {
     else if (this.tab === 'ideas') items = this.ideas(t, m);
     else items = this.choosing ? this.projects(t, m) : this.project(t, m);
     return div().flex_1().min_h(0).relative()
-      .child(v_flex().id(`tk-body-${this.tab}`).absolute().inset_0().overflow_y_scroll().track_scroll(this.list).pt(4).pb(16).children(items.map(x => div().w_full().flex_none().child(x))))
+      .child(v_flex().id(`tk-body-${this.tab}`).absolute().inset_0().overflow_y_scroll().track_scroll(this.list).on_hover((over, cx) => {
+        // A row that has gone from under a still pointer never hears that it was left.
+        if (over || !this.hot) return;
+        this.hot = null;
+        cx.notify();
+      }).pt(4).pb(16).children(items.map(x => div().w_full().flex_none().child(x))))
       .child(Scrollbar.vertical(`tk-body-${this.tab}`).absolute().inset_0());
   }
   most(t, list, row) {
@@ -178,13 +183,12 @@ export class Panel {
       ...(!project && !small && x.status ? [div().flex_none().child(x.status)] : []),
       ...(x.stranger ? [div().flex_none().text_color(t.working).child(L(`by ${x.author}`, `от ${x.author}`))] : []),
       ...(x.total ? [kids ? still(h_flex().id(`tk-o-${x.id}`).h(20).ml(-5).px(5).gap(4).flex_none().items_center().rounded(5).cursor_pointer()).tooltip(open ? L('Fold the subtasks', 'Свернуть подзадачи') : L('Show the subtasks', 'Показать подзадачи')).hover(s => s.bg(t.selected).text_color(t.foreground)).on_click(pressed(() => (open ? this.open.delete(x.url) : this.open.add(x.url)))).child(icon(open ? 'chevron-down' : 'chevron-right', 11, t.muted)).child(progress(t, x)) : progress(t, x)] : []),
-      ...labels(t, x.labels, 2),
     ];
-    return menu(h_flex().id(`tk-${x.id}`), x).mx(6).pl(10 + depth * 22).pr(10).py(small ? 7 : 9).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).active(s => s.bg(t.selected)).on_click(pressed(() => this.detail.open(x.url)))
+    return hovered(menu(h_flex().id(`tk-${x.id}`), x), this, x).mx(6).pl(10 + depth * 22).pr(10).py(small ? 7 : 9).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).active(s => s.bg(t.selected)).on_click(pressed(() => this.detail.open(x.url)))
       .child(h_flex().flex_none().h(19).items_center().child(status(t, x)))
       .child(v_flex().flex_1().min_w(0).gap(4).child(div().w_full().max_h(38).overflow_hidden().line_height('19px').when(!x.open, d => d.text_color(t.muted)).child(x.title))
         .children(facts.length ? [h_flex().w_full().h(18).gap(9).items_center().overflow_hidden().text_size(12).text_color(t.muted).children(facts)] : []))
-      .child(h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(thread ? live(t, thread) : small && x.status ? x.status : agoText(ago(x.at))));
+      .child(h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(thread ? live(t, thread) : small && x.status ? x.status : agoText(ago(x.at)))).children(tools(t, this, x));
   }
   // Rows with a light line between them; what is unfolded under a task stands under it.
   rows(t, list, more = {}) {

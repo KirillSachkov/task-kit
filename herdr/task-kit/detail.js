@@ -2,7 +2,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex, Scrollbar, ScrollHandle, TextView } from 'gpui-base';
 import { again, ago, decided, doing, parts } from './model.js';
-import { button, dot, empty, icon, iconButton, labels, live, plain, pressed, progress, rule, signOf, spinner, status, still, menu } from './parts.js';
+import { button, dot, empty, hovered, icon, iconButton, labels, live, plain, pressed, progress, rule, signOf, spinner, status, still, menu, tools } from './parts.js';
 import { ask, browse, change, give, now, openThread, outside, showMenu, store, tell } from './store.js';
 import { agoText, L } from './words.js';
 
@@ -139,10 +139,10 @@ export class Detail {
     if (!under.length) return [];
     const [left, made] = [under.filter(u => u.open), under.filter(u => !u.open)];
     const row = (u, i, all) => {
-      const el = menu(h_flex().id(`tk-u-${u.id}`), u).mx(6).px(10).py(7).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.open(u.url)))
+      const el = hovered(menu(h_flex().id(`tk-u-${u.id}`), u), this, u).mx(6).px(10).py(7).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.open(u.url)))
         .child(h_flex().h(19).flex_none().items_center().child(status(t, u))).child(div().flex_1().min_w(0).line_height('19px').when(!u.open, d => d.text_color(t.muted)).child(u.title))
         .children(u.total ? [h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.muted).child(progress(t, u))] : [])
-        .children(store.threads[u.url] ? [h_flex().flex_none().h(19).items_center().child(live(t, store.threads[u.url]))] : u.open && u.status ? [h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(u.status)] : []);
+        .children(store.threads[u.url] ? [h_flex().flex_none().h(19).items_center().child(live(t, store.threads[u.url]))] : u.open && u.status ? [h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(u.status)] : []).children(tools(t, this, u));
       return i < all.length - 1 ? v_flex().w_full().child(el).child(rule(t, 40)) : el;
     };
     return [

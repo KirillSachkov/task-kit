@@ -8,6 +8,7 @@ English · [Русский](decisions.ru.md)
 - **One queue, not “later” and “next” (26.12.2026).** Nobody could say how the two differ. The order of the cards says what is next.
 - **Subtasks have no card (26.12.2026).** An agent may make twenty of them, and the person's board would drown. The rule of GitHub that adds them is taken off a new board.
 - **Agents record, the person may change by hand too (26.12.2026).** The owner first wanted windows only for looking and starting, and after a day of use asked to mark tasks as done, delete them and move them. So a window moves a card, closes, opens again, takes off the board and deletes; recording a task and writing under it stays with agents, there are no forms.
+- **Labels stay out of the lists (26.12.2026).** `ready-for-agent` or `enhancement` are words of a project for its agents, and the owner could not say what they meant. In the lists and on the board they only took attention; an opened task still shows them, and search finds by them.
 - **Only the person deletes (26.12.2026).** GitHub does not give a deleted issue back. So it is asked twice in a window, and agents have no command for it: they close a task as not needed.
 - **“Waiting” means one thing (26.12.2026).** The person has to do something. It is the only signal they watch, so an agent sends it with a comment that says what exactly.
 - **GitHub keeps the tasks (26.12.2026).** Issues lie beside the code, agents know `gh`, the board opens from a phone. The program keeps only the last answer, to draw at once, and which thread does which task.

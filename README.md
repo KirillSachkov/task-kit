@@ -11,7 +11,7 @@ English · [Русский](README.ru.md)
 - **One board for all projects.** A task lives in the Issues of its project, its card on a board of GitHub Projects. What waits for you comes first.
 - **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. You can move, close and delete a task by hand too; there are no forms to fill in.
 - **From a task to a working agent.** In [Herdr](https://github.com/KirillSachkov/herdr-kit) you choose the agent, its model and effort in the same menu as in the chat, and a thread opens in the folder of the project with the task in it.
-- **A project keeps its own ways.** Its statuses, labels, subtasks and boards are shown as they are and never changed.
+- **A project keeps its own ways.** Its statuses, labels, subtasks and boards stay as they are and are never changed.
 - **Nothing between you and GitHub.** One small program in Rust. It asks GitHub through `gh`, so it holds no keys; there is no server, account or telemetry of ours.
 
 ## Start
@@ -50,7 +50,7 @@ One button spreads the board over the whole window, with the columns side by sid
 
 ![The board over the whole window](docs/images/board.png)
 
-**By hand:** press the sign before a task, or the right button on it, and choose: another column, done, not needed, off the board, delete. On the wide board a card can be dragged. Deleting asks once more, for GitHub does not give a task back.
+**By hand:** point at a task, and over its row stand Done, the menu and Delete; a task closed by mistake comes back with Undo. The menu, also under the sign before a task and the right button, holds the columns and three ways to put a task away: “Will not do” closes it, “Take off the board” leaves it open in its project, “Delete” is for good. On the wide board a card can be dragged. Deleting asks once more, for GitHub does not give a task back.
 
 **In the browser:** `task-kit open`, the same with the columns side by side. The page answers only this computer and ends by itself.
 

@@ -2,8 +2,8 @@
 import { div, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { settings, shared } from 'herdr';
-import { doing, sign, tint } from './model.js';
-import { dark, showMenu, store } from './store.js';
+import { again, decided, doing, sign, tint } from './model.js';
+import { change, dark, showMenu, store, undo } from './store.js';
 import { L, stateText } from './words.js';
 
 const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'todo', 'idea', 'idle', 'done', 'contents', 'columns', 'more', 'trash', 'up'];
@@ -35,6 +35,33 @@ export const menu = (el, task) => el.on_mouse_down('right', (_e, cx) => {
   cx.stop_propagation();
   showMenu(task);
 });
+// The row under the pointer: `place` is the list or the board that draws it.
+export const hovered = (el, place, task) => el.relative().on_hover((over, cx) => {
+  if (over) place.hot = task.id;
+  else if (place.hot === task.id) place.hot = null;
+  else return;
+  cx.notify();
+});
+// What is done with a task most often, over its row while the pointer is there: it takes no room from the words.
+export const tools = (t, place, task) => {
+  if (place.hot !== task.id || !store.m) return [];
+  const to = decided(task, store.m);
+  // The next row slides under a pointer that has just pressed: the second half of a double press must not reach it.
+  const one = (id, glyph, label, press) => iconButton(t, `tk-q-${id}-${task.id}`, glyph, label, () => {
+    if (Date.now() - (place.pressed ?? 0) < 400) return;
+    place.pressed = Date.now();
+    press();
+  }).size(24);
+  return [still(h_flex().id(`tk-q-${task.id}`)).absolute().top(3).right(8).p(2).gap(1).items_center().rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_sm()
+    .children(to ? [one('to', 'todo', L(`Decided: to “${to}”`, `Решил делать: в «${to}»`), () => change(task, 'move', { to }))] : [])
+    .child(task.open ? one('done', 'check', L('Done', 'Готово'), () => change(task, 'done')) : one('again', 'reload', L('Open again', 'Открыть снова'), () => change(task, ...again(task, store.m))))
+    .child(one('more', 'more', L('Status and more', 'Статус и другое'), () => showMenu(task)))
+    .child(one('delete', 'trash', L('Delete…', 'Удалить…'), () => showMenu(task, true)))];
+};
+// One press closes a task, so for a few seconds another brings it back where it stood.
+export const undoing = t => (store.undo ? [h_flex().flex_none().mx(12).my(10).h(40).pl(12).pr(5).gap(9).items_center().rounded(9).border_1().border_color(t.border).bg(t.popover).shadow_sm().text_size(12.5)
+  .child(icon('done', 15, tint('GREEN', dark()))).child(div().flex_1().min_w(0).truncate().child(store.undo.dropped ? L(`Will not be done: ${store.undo.title}`, `Не буду делать: ${store.undo.title}`) : L(`Done: ${store.undo.title}`, `Готово: ${store.undo.title}`)))
+  .child(button(t, 'tk-undo', L('Undo', 'Вернуть'), () => undo()))] : []);
 // Between two rows, from where their words begin.
 export const rule = (t, left) => div().h(1).ml(left).mr(16).bg(t.border);
 export const dot = (color, size = 8) => div().size(size).flex_none().rounded(size / 2).bg(color);

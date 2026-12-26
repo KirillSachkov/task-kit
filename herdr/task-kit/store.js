@@ -10,7 +10,8 @@ const TURN = 'task-kit.turn';
 // m: the tasks as model() makes them. look: the last answer when there is no board or nothing has been read yet. threads: address → thread.
 // giving: the task an agent is being started for, refused: address → why it was not. read: tasks of strangers the person has read. board: the overlay with the wide board.
 // pending: address → what a press has made of the task while GitHub does not know it yet. changes: how many have come through. deleted: addresses that lead nowhere now.
-export const store = { giving: null, refused: new Map(), read: new Set(), board: null, pending: new Map(), changes: 0, deleted: new Set(), m: null, look: null, error: null, busy: false, asked: 0, synced: 0, threads: {}, here: null };
+// undo: the task closed by the last press and the way back, for a few seconds.
+export const store = { undo: null, giving: null, refused: new Map(), read: new Set(), board: null, pending: new Map(), changes: 0, deleted: new Set(), m: null, look: null, error: null, busy: false, asked: 0, synced: 0, threads: {}, here: null };
 let turn = 0;
 export const turned = () => setShared(TURN, ++turn);
 export const watch = () => shared(TURN);
@@ -50,6 +51,8 @@ const line = [];
 export function change(task, question, data = {}) {
   const { url } = task;
   const patch = effect(task, store.m, question, data);
+  const back = task.card && task.column ? ['move', { to: task.column }] : ['reopen'];
+  store.undo = task.open && !patch.open && !patch.gone ? { task: { ...task, ...patch }, title: task.title, dropped: Boolean(data.dropped), back, at: Date.now() } : null;
   store.pending.set(url, patch);
   draw();
   const mine = () => store.pending.get(url) === patch && store.pending.delete(url);
@@ -68,6 +71,7 @@ export function change(task, question, data = {}) {
     }
   });
 }
+export const undo = () => store.undo && change(store.undo.task, ...store.undo.back);
 const wrong = e => {
   if (e?.message === store.error) return;
   store.error = e?.message ?? null;
@@ -132,7 +136,7 @@ export const threads = () => (counting ??= ask('threads').then(a => {
 }, () => {}).finally(() => (counting = null)));
 
 // The tab is fresh while somebody sees it: the computer is asked every few seconds, GitHub every two minutes. `wanted`: it is seen now.
-const [LOOK, THREADS, SYNC] = [3000, 4000, 120000];
+const [LOOK, THREADS, SYNC, UNDO] = [3000, 4000, 120000, 8000];
 export function keepFresh(cx, wanted) {
   let [seen, counted, cwd] = [false, 0, null];
   let working = false;
@@ -151,6 +155,10 @@ export function keepFresh(cx, wanted) {
     });
   });
   cx.timer.every(500, () => {
+    if (store.undo && Date.now() - store.undo.at > UNDO) {
+      store.undo = null;
+      turned();
+    }
     const now = wanted();
     if (!now) return (seen = false);
     const first = !seen;
@@ -182,5 +190,6 @@ const light = c => [1, 3, 5].reduce((s, i, n) => s + parseInt(c.slice(i, i + 2),
 // Light words mean a dark page.
 export const dark = () => light(theme().foreground);
 
-export const showMenu = task => openOverlay({ mod: SELF, kind: 'popup', width: 232, props: { role: 'menu', task: { url: task.url, open: task.open, card: task.card, column: task.column, parent: task.parent, status: task.status } } });
+// sure: straight to the question whether to delete it.
+export const showMenu = (task, sure = false) => openOverlay({ mod: SELF, kind: 'popup', width: 268, props: { role: 'menu', sure, task: { url: task.url, open: task.open, card: task.card, column: task.column, parent: task.parent, status: task.status } } });
 export const showBoard = only => (store.board = openOverlay({ mod: SELF, kind: 'dialog', frame: 'none', width: 0.96, height: 0.93, props: { role: 'board', only } }));

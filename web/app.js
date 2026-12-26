@@ -112,17 +112,17 @@ function menu(t, x, y) {
     close();
     change(t, question, data);
   };
-  const row = (glyph, name, press, on = false, more = '') => el(`button${more}`, { role: 'menuitem', onclick: press }, el('span.glyph', {}, glyph), el('span', {}, name), on && draw('check'));
+  const row = (glyph, name, press, on = false, more = '', what = null) => el(`button${more}`, { role: 'menuitem', onclick: press }, el('span.glyph', {}, glyph), el('span', {}, name, what && el('small', {}, what)), on && draw('check'));
   const list = [
     ...choices(t, state.m).map(c => row(columnDot(c), c.name ?? (c.role === 'done' ? L('Done', 'Готово') : L('Open', 'Открыта')), c.on ? close : act(c.ask, c.to ? { to: c.to } : {}), c.on)), el('hr'),
     t.open && (t.card || !t.parent) && state.m.columns.some(c => c.role === 'todo') && row(draw('up'), L('Do it next', 'Поставить первой'), act('first')),
-    t.open && row(draw('x'), L('Not needed', 'Не нужна'), act('done', { dropped: true })),
-    t.card && row(draw('minus'), L('Take off the board', 'Убрать с доски'), act('off')),
+    t.open && row(draw('x'), L('Will not do', 'Не буду делать'), act('done', { dropped: true }), false, '', L('Closes, its text stays on GitHub', 'Закроется, текст останется на GitHub')),
+    t.card && row(draw('minus'), L('Take off the board', 'Убрать с доски'), act('off'), false, '', L('Stays open in its project', 'Останется открытой в проекте')),
     row(draw('trash'), L('Delete…', 'Удалить…'), () => {
-      box.replaceChildren(el('div.sure', {}, el('b', {}, L('Delete the task for good?', 'Удалить задачу навсегда?')), el('p', {}, L('Its text and comments go too, GitHub does not give them back. To only put it away, mark it as not needed.', 'Текст и комментарии тоже исчезнут, GitHub их не вернёт. Чтобы просто убрать её, отметь «Не нужна».')), el('div.acts', {}, el('button.plain.bad', { onclick: act('delete') }, L('Delete', 'Удалить')), el('button.plain', { onclick: close, autofocus: true }, L('Cancel', 'Отмена')))));
+      box.replaceChildren(el('div.sure', {}, el('b', {}, L('Delete the task for good?', 'Удалить задачу навсегда?')), el('p', {}, L('Its text and comments go too, GitHub does not give them back. To keep them, choose “Will not do”.', 'Текст и комментарии тоже исчезнут, GitHub их не вернёт. Чтобы они остались, выбери «Не буду делать».')), el('div.acts', {}, el('button.plain.bad', { onclick: act('delete') }, L('Delete', 'Удалить')), el('button.plain', { onclick: close, autofocus: true }, L('Cancel', 'Отмена')))));
       put();
       box.querySelector('[autofocus]').focus();
-    }, false, '.bad'),
+    }, false, '.bad', L('For good, with its text', 'Навсегда, вместе с текстом')),
   ];
   const put = () => Object.assign(box.style, { left: `${Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8))}px`, top: `${Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8))}px` });
   box.replaceChildren(...list.filter(Boolean));
