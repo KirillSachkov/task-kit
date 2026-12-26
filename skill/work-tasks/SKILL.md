@@ -16,7 +16,7 @@ The program `task-kit` knows the board and the projects. Begin with:
 - `task-kit projects` – each project with the words that say which tasks belong there.
 - `task-kit rules` – the path of this person's own rules, when they have any. Read that file: where it differs from this page, it wins.
 
-When the command is missing, work by [gh.md](gh.md). When no board is chosen, or the person asks to set tasks up, follow [setup.md](setup.md).
+When the command is missing, work by [gh.md](gh.md): everything here holds, and it says how to set the board up without the program. When the command is there and no board is chosen, or the person asks to install it, follow [setup.md](setup.md).
 
 A task is named as its address, `project#7`, or `#7` in the folder of the project.
 
@@ -34,7 +34,7 @@ An idea that rests on a page of their knowledge base links to it, unless the rep
 
 ## Show
 
-`task-kit` prints the board, what waits for the person first: this answers “my tasks”. “My ideas” is `task-kit list --idea`, narrowed with words or `--project P`. “What waits for me”: open each with `task-kit show`, the last comment says what they have to do, and tell them that. `task-kit list --project P` prints every open Issue of a project, subtasks too. Name a project that did not answer. `task-kit open` and the tab in Herdr show the same to the person.
+`task-kit` prints the board, what waits for the person first: this answers “my tasks”. “My ideas” is `task-kit list --idea`, narrowed with words or `--project P`. “What waits for me”: open each with `task-kit show`, the last comment says what they have to do, and tell them that. `task-kit list --project P` prints every open Issue of a project, subtasks too. Name a project that did not answer. `task-kit open` shows the same to the person.
 
 ## Hand over
 
@@ -69,4 +69,4 @@ After an error look with `task-kit show` before you repeat: the first try may ha
 | Off the board, but not closed | `task-kit off <task>` |
 | Another project for a task | `task-kit transfer <task> <project>` |
 | To see whether the board tells the truth | `task-kit check`, then repair what it names with their consent |
-| Another board or column, the tab in Herdr, update, removal | [setup.md](setup.md) |
+| Another board or column, a tab beside the chat, update, removal | [setup.md](setup.md) |
