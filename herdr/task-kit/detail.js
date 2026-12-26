@@ -7,8 +7,9 @@ import { act, ask, browse, openThread, outside, store, tell } from './store.js';
 import { agoText, L } from './words.js';
 
 export class Detail {
-  constructor(cx) {
-    Object.assign(this, { cx, url: null, whole: null, trail: [], busy: false, error: null, start: false, agent: null, tree: false, sure: false, made: false, contents: false });
+  // leave: the board over the whole window goes away when the person is led to a chat.
+  constructor(cx, { leave = null } = {}) {
+    Object.assign(this, { cx, leave, url: null, whole: null, trail: [], busy: false, error: null, start: false, agent: null, tree: false, sure: false, made: false, contents: false });
     this.kept = new Map();
     this.scroll = ScrollHandle.new();
   }
@@ -50,13 +51,18 @@ export class Detail {
       try {
         const a = await act('start', { url, ...data });
         this.start = false;
-        if (a.thread) openThread(a.thread);
+        if (a.thread) this.to(() => openThread(a.thread));
       } catch (e) {
         if (this.url === url) this.error = e.message;
       }
       this.busy = false;
       this.cx.notify();
     });
+  }
+  // To a thread or to the message field: they lie under a board that covers the window.
+  to(go) {
+    this.leave?.();
+    go();
   }
   copy() {
     this.cx.spawn(async () => {
@@ -83,7 +89,8 @@ export class Detail {
       .child(iconButton(t, 'tk-back', 'chevron-left', L('Back', 'Назад'), () => this.back(), { size: 15 }))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(ref))
       .child(iconButton(t, 'tk-web', 'globe', L('Open on the page of tasks', 'Открыть на странице задач'), () => browse(this.url)))
-      .child(iconButton(t, 'tk-out', 'open', L('Open on GitHub', 'Открыть на GitHub'), () => outside(this.url)));
+      .child(iconButton(t, 'tk-out', 'open', L('Open on GitHub', 'Открыть на GitHub'), () => outside(this.url)))
+      .children(this.leave ? [iconButton(t, 'tk-shut', 'x', L('Close the task', 'Закрыть задачу'), () => this.close())] : []);
     const body = [];
     if (this.error) body.push(h_flex().mx(16).mt(12).px(11).py(8).gap(8).items_start().rounded(8).border_1().border_color(t.border).bg(t.hover).text_size(12.5).line_height('18px').child(div().pt(5).child(dot(t.ansi1, 7))).child(div().flex_1().min_w(0).child(this.error)));
     if (x) body.push(...this.top(t, m, x), ...this.text(t, m));
@@ -166,12 +173,12 @@ export class Detail {
       div().px(16).pt(x.parent ? 4 : 14).text_size(17).line_height('23px').font_semibold().child(x.title),
       h_flex().w_full().flex_wrap().px(16).pt(7).pb(12).gap(9).items_center().text_size(12).text_color(t.muted).children(facts),
     ];
-    if (thread) out.push(h_flex().mx(16).mb(10).pl(12).pr(6).h(40).gap(10).items_center().rounded(8).border_1().border_color(t.border).child(live(t, thread)).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(m.agents.find(a => a.id === thread.agent)?.name ?? thread.agent)).child(button(t, 'tk-thread', L('Open the thread', 'Открыть тред'), () => openThread(thread.thread), { main: doing(thread) !== 'works' })));
+    if (thread) out.push(h_flex().mx(16).mb(10).pl(12).pr(6).h(40).gap(10).items_center().rounded(8).border_1().border_color(t.border).child(live(t, thread)).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(m.agents.find(a => a.id === thread.agent)?.name ?? thread.agent)).child(button(t, 'tk-thread', L('Open the thread', 'Открыть тред'), () => this.to(() => openThread(thread.thread)), { main: doing(thread) !== 'works' })));
     const agent = x.open && !thread && m.start && m.agents.length;
     out.push(line().children([
       ...(agent ? [button(t, 'tk-start', L('Give to an agent', 'Отдать агенту'), () => (this.start = !this.start), { main: !this.start, glyph: 'play', busy: this.busy })] : []),
       // What else is wanted, to accept, to answer, to put off, the person says to an agent in their own words.
-      button(t, 'tk-tell', L('To the chat', 'В чат'), () => tell(L(`The task “${x.title}” ${x.url}: `, `Задача «${x.title}» ${x.url}: `)), { glyph: 'square-pen' }),
+      button(t, 'tk-tell', L('To the chat', 'В чат'), () => this.to(() => tell(L(`The task “${x.title}” ${x.url}: `, `Задача «${x.title}» ${x.url}: `))), { glyph: 'square-pen' }),
       button(t, 'tk-copy', this.copied ? L('Copied', 'Скопировано') : L('Copy', 'Скопировать'), () => this.copy(), { glyph: this.copied ? 'check' : 'copy' }),
     ]));
     if (this.start && agent) out.push(this.starting(t, m, x));

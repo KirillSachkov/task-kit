@@ -6,7 +6,7 @@ import { doing, sign, tint } from './model.js';
 import { dark, store } from './store.js';
 import { stateText } from './words.js';
 
-const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'next', 'later', 'done', 'contents'];
+const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'next', 'later', 'done', 'contents', 'columns'];
 export const FONT = () => shared('kit.font')?.ui ?? 'Geist';
 export const icon = (name, size = 14, color) => {
   const el = svg(`mods/${OURS.includes(name) ? 'task-kit' : 'workspace-chrome'}/${name}.svg`).size(size).flex_none();

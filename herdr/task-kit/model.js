@@ -63,12 +63,19 @@ export function sign(t, m) {
 // The columns as the person needs them: what waits for them comes first, what is closed last. `only`: the one the person has chosen, empty or not.
 // Closed tasks are many and nobody waits for them: they come only when asked for. An open one left among them is shown.
 const ORDER = ['waiting', 'doing', 'next', 'later', null, 'done'];
+const wordsOf = text => text.toLowerCase().split(/\s+/).filter(Boolean);
+const has = (t, all) => all.every(w => t.words.includes(w));
 const nameOf = c => c.role ?? c.name ?? '';
 const ordered = (m, project) => m.columns.map(c => ({ ...c, id: nameOf(c), tasks: c.tasks.filter(t => (!project || t.project === project) && (c.role === 'done' || t.open)) })).sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role));
 export function sections(m, project = null, only = null) {
   const all = ordered(m, project);
   if (only !== null) return all.filter(c => c.id === only);
   return all.map(c => (c.role === 'done' ? { ...c, tasks: c.tasks.filter(t => t.open) } : c)).filter(c => c.tasks.length || c.role === 'waiting');
+}
+// The columns as they stand on GitHub, for a place that is wide enough. `words`: only the cards that have them all.
+export function board(m, project = null, words = '') {
+  const all = wordsOf(words);
+  return m.columns.map(c => ({ ...c, id: nameOf(c), tasks: c.tasks.filter(t => (!project || t.project === project) && (c.role === 'done' || t.open) && has(t, all)) }));
 }
 // The same columns as a row of counts to choose from.
 export const tiles = (m, project = null) => ordered(m, project).map(({ id, name, role, color, tasks }) => ({ id, name, role, color, n: tasks.length }));
@@ -114,9 +121,9 @@ export function parts(text) {
 }
 // Every word must be there; what stands on the board comes first, then what is open.
 export function search(m, words) {
-  const all = words.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = wordsOf(words);
   const weight = t => (t.card ? 2 : 0) + (t.open ? 1 : 0);
-  return m.tasks.filter(t => all.every(w => t.words.includes(w))).sort((a, b) => weight(b) - weight(a) || b.at - a.at);
+  return m.tasks.filter(t => has(t, all)).sort((a, b) => weight(b) - weight(a) || b.at - a.at);
 }
 // What a thread does, in one word: the command `kit threads` says it in its own.
 export const doing = thread => (!thread ? null : thread.state === 'working' || thread.state === 'new' ? 'works' : thread.state === 'asks the user' ? 'asks' : thread.state === 'broke off' ? 'broke' : 'rests');

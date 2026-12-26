@@ -45,6 +45,10 @@ On Windows the first line is `irm https://raw.githubusercontent.com/KirillSachko
 
 **In Herdr:** `task-kit herdr` puts a “Tasks” tab beside Files and Changes, ⌘⇧J (Alt+Shift+J on Linux and Windows). It shows the board and every open Issue of the project whose thread is on screen. The row of counts keeps one column, closed tasks among them; the progress of a task unfolds its subtasks in place. In a task the subtasks come first, and its parts stay in sight at the top. A task is given to an agent from there, and leads to its thread while the agent works.
 
+One button spreads the board over the whole window, with the columns side by side and the task you press on the right:
+
+![The board over the whole window](docs/images/board.png)
+
 **In the browser:** `task-kit open`, the same with the columns side by side. The page answers only this computer and ends by itself.
 
 ![The board in the browser](docs/images/web.en.png)

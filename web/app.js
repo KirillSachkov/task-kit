@@ -1,5 +1,5 @@
 // The tasks in the browser, to look at and to give to an agent; agents record, move and close them. The page asks the program (src/ask.rs) the same questions as the tab in Herdr; model.js is the tab's own.
-import { ago, doing, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
+import { ago, board as columns, doing, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
 
 // The program writes its language into the page.
 const ru = document.documentElement.lang === 'ru';
@@ -97,8 +97,7 @@ function column(c) {
 const wide = matchMedia('(min-width: 761px)');
 function board(m) {
   // On a wide screen the columns stand as on GitHub, on a phone what waits comes first.
-  const shown = m.columns.map(c => ({ ...c, tasks: c.tasks.filter(t => (!state.only || t.project === state.only) && (c.role === 'done' || t.open)) }));
-  return el('div.board', {}, (wide.matches ? shown : sections(m, state.only, state.column)).map(column));
+  return el('div.board', {}, (wide.matches ? columns(m, state.only) : sections(m, state.only, state.column)).map(column));
 }
 // A task in a list with the light line under it; what is unfolded stands below, one line each.
 function rows(list, more = {}) {

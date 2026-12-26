@@ -6,7 +6,7 @@ import { checking, layout, nextCommand, run, theme, window } from 'herdr';
 import { Detail } from './detail.js';
 import { ago, filters, issues, nested, search, sections, tiles, tint } from './model.js';
 import { bones, button, dot, empty, FONT, icon, iconButton, labels, live, pill, plain, pressed, progress, rule, signOf, spinner, still, tab } from './parts.js';
-import { browse, dark, keepFresh, look, SELF, store, sync, tell, watch } from './store.js';
+import { browse, dark, keepFresh, look, SELF, showBoard, store, sync, tell, watch } from './store.js';
 import { agoText, L } from './words.js';
 
 // Rows of a list drawn before the person asks for more.
@@ -78,6 +78,7 @@ export class Panel {
       .child(h_flex().flex_1().min_w(0).gap(8).items_center().child(icon('board', 16)).child(div().min_w(0).truncate().text_size(14).font_semibold().child(m?.board.title ?? L('Tasks', 'Задачи'))))
       .children(m ? [
         iconButton(t, 'tk-sync', store.busy ? spinner(14) : 'reload', `${L('Ask GitHub', 'Обновить с GitHub')} · ${agoText(ago(m.at))}`, () => sync()),
+        iconButton(t, 'tk-columns', 'columns', L('The board over the whole window', 'Доска на весь экран'), () => showBoard(this.only)),
         iconButton(t, 'tk-browser', 'globe', L('Open in the browser', 'Открыть в браузере'), () => browse()),
       ] : []);
   }

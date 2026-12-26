@@ -1,7 +1,7 @@
 // What the tab and the page in the browser share: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ago, doing, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
+import { ago, board, doing, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
 
 const task = (repo, number, title, more = {}) => ({ id: `${repo}${number}`, url: `https://github.com/ann/${repo}/issues/${number}`, repo: `ann/${repo}`, number, title, open: true, status: null, labels: [], parent: null, card: null, column: null, updated: `2026-12-${10 + number}T00:00:00Z`, ...more });
 const look = {
@@ -26,6 +26,12 @@ test('one column can be chosen, and only then what is closed is shown', () => {
   // Opened again on GitHub, its card still among the closed: it must not vanish.
   const again = model({ ...look, tasks: [task('site', 4, 'Opened again', { card: 'b', column: 'Done' })] });
   assert.deepEqual(sections(again).map(c => [c.name, c.tasks.length]), [['Waiting', 0], ['Done', 1]]);
+});
+test('over the whole window the columns stand as on GitHub', () => {
+  const m = model(look);
+  assert.deepEqual(board(m).map(c => [c.id, c.tasks.length]), [['', 1], ['later', 0], ['Ideas', 0], ['doing', 1], ['waiting', 0], ['done', 1]]);
+  assert.deepEqual(board(m, 'site').flatMap(c => c.tasks.map(t => t.number)), [4]);
+  assert.deepEqual(board(m, null, 'PAY money').flatMap(c => c.tasks.map(t => t.number)), [1]);
 });
 test('only a card can wait for the person', () => {
   const m = model(look);

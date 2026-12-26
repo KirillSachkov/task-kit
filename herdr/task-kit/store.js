@@ -1,5 +1,5 @@
 // What the tab knows. Module code runs once, so this is one copy; `turned` draws the tab anew.
-import { exec, home, run, setShared, shared, theme } from 'herdr';
+import { exec, home, openOverlay, run, setShared, shared, theme } from 'herdr';
 import { model } from './model.js';
 import place from './place.js';
 import { L } from './words.js';
@@ -113,3 +113,5 @@ export const outside = url => exec(...(home()[0] === '/' ? ['sh', ['-c', 'if com
 const light = c => [1, 3, 5].reduce((s, i, n) => s + parseInt(c.slice(i, i + 2), 16) * [0.3, 0.59, 0.11][n], 0) > 120;
 // Light words mean a dark page.
 export const dark = () => light(theme().foreground);
+
+export const showBoard = only => openOverlay({ mod: SELF, kind: 'dialog', frame: 'none', width: 0.96, height: 0.93, props: { role: 'board', only } });
