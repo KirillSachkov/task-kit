@@ -30,8 +30,8 @@ pub struct Board { pub url: String, #[serde(default)] pub columns: Columns, #[se
 /// The columns by what they mean; a board may call them anything.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 pub struct Columns {
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub later: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub next: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub idea: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub todo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub doing: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub waiting: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub done: Option<String>,
@@ -52,13 +52,13 @@ impl Project {
     pub fn folder(&self) -> Option<PathBuf> { self.path.as_deref().and_then(|p| whole(p).ok()).filter(|p| p.is_dir()) }
 }
 
-pub const ROLES: [&str; 5] = ["later", "next", "doing", "waiting", "done"];
+pub const ROLES: [&str; 5] = ["idea", "todo", "doing", "waiting", "done"];
 impl Columns {
     fn slot(&mut self, role: &str) -> Option<&mut Option<String>> {
-        Some(match role { "later" => &mut self.later, "next" => &mut self.next, "doing" => &mut self.doing, "waiting" => &mut self.waiting, "done" => &mut self.done, _ => return None })
+        Some(match role { "idea" => &mut self.idea, "todo" => &mut self.todo, "doing" => &mut self.doing, "waiting" => &mut self.waiting, "done" => &mut self.done, _ => return None })
     }
     pub fn get(&self, role: &str) -> Option<&str> {
-        match role { "later" => &self.later, "next" => &self.next, "doing" => &self.doing, "waiting" => &self.waiting, "done" => &self.done, _ => return None }.as_deref()
+        match role { "idea" => &self.idea, "todo" => &self.todo, "doing" => &self.doing, "waiting" => &self.waiting, "done" => &self.done, _ => return None }.as_deref()
     }
     /// A column means one thing: the last word on it counts.
     pub fn set(&mut self, role: &str, name: &str) -> Result<()> {
@@ -74,8 +74,9 @@ impl Columns {
         const KNOWN: [(&str, &[&str]); 5] = [
             ("waiting", &["waiting for me", "waiting", "in review", "review", "needs me", "ждёт меня", "ждет меня", "на проверке", "проверка"]),
             ("doing", &["in progress", "doing", "in work", "в работе", "делается"]),
-            ("next", &["next", "ready", "todo", "to do", "дальше", "готово к работе", "к выполнению"]),
-            ("later", &["later", "backlog", "потом", "бэклог", "todo", "to do"]),
+            ("todo", &["to do", "todo", "next", "ready", "сделать", "надо сделать", "дальше", "готово к работе", "к выполнению", "later", "backlog", "потом", "бэклог"]),
+            // What is left beside a queue of its own holds what nobody has decided on.
+            ("idea", &["ideas", "idea", "идеи", "задумки", "backlog", "бэклог", "later", "потом"]),
             ("done", &["done", "готово", "сделано", "closed"]),
         ];
         let mut c = Columns::default();
@@ -84,8 +85,6 @@ impl Columns {
             let hit = words.iter().find_map(|w| names.iter().filter(free).find(|n| n.trim().to_lowercase() == *w)).cloned();
             if let (Some(h), Some(s)) = (hit, c.slot(role)) { *s = Some(h); }
         }
-        // One queue is enough: a board may have no other.
-        if c.later.is_none() { c.later = c.next.take(); }
         c
     }
 }
@@ -217,9 +216,9 @@ mod tests {
     fn known_names_tell_what_a_column_means() {
         let c = |n: &[&str]| Columns::guess(&n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
         let github = c(&["Todo", "In Progress", "Done"]);
-        assert_eq!((github.later.as_deref(), github.next, github.doing.as_deref(), github.waiting, github.done.as_deref()), (Some("Todo"), None, Some("In Progress"), None, Some("Done")));
+        assert_eq!((github.todo.as_deref(), github.idea, github.doing.as_deref(), github.waiting, github.done.as_deref()), (Some("Todo"), None, Some("In Progress"), None, Some("Done")));
         let full = c(&["Backlog", "Ready", "In progress", "In review", "Done"]);
-        assert_eq!((full.later.as_deref(), full.next.as_deref(), full.waiting.as_deref()), (Some("Backlog"), Some("Ready"), Some("In review")));
-        assert_eq!(c(&["Потом", "Дальше", "В работе", "Ждёт меня", "Готово"]).waiting.as_deref(), Some("Ждёт меня"));
+        assert_eq!((full.idea.as_deref(), full.todo.as_deref(), full.waiting.as_deref()), (Some("Backlog"), Some("Ready"), Some("In review")));
+        assert_eq!(c(&["Идеи", "Сделать", "В работе", "Ждёт меня", "Готово"]).idea.as_deref(), Some("Идеи"));
     }
 }

@@ -14,6 +14,6 @@ The same steps with `gh`. The board's address and the list of projects are in th
 | The ids for it | `gh project view NUMBER --owner OWNER --format json` and `gh project field-list NUMBER --owner OWNER --format json`, the field `Status` |
 | A comment, the end | `gh issue comment ISSUE --body "…"`, `gh issue close ISSUE --comment "…"`, with `--reason "not planned"` when it was dropped |
 
-The columns mean, in this order: later, next, doing, waiting for the person, done. A closed Issue goes to the last one by itself.
+The columns mean, in this order: idea, to do, doing, waiting for the person, done. A closed Issue goes to the last one by itself.
 
 After a write read it back.

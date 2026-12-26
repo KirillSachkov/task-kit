@@ -104,6 +104,7 @@ fn main() {
             else { s["issues"][i]["column"] = s["board"]["options"].as_array().unwrap().iter().find(|o| o["id"] == v["option"]).unwrap()["name"].clone(); }
             done(json!({ "x": { "clientMutationId": null }, "ok": true }));
         }
+        "First" => { let i = all.iter().position(|x| card(x)["id"] == v["card"]).unwrap(); let l = s["issues"].as_array_mut().unwrap(); let x = l.remove(i); l.insert(0, x); done(json!({ "ok": true })); }
         "Close" | "Reopen" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["state"] = if name == "Close" { "CLOSED" } else { "OPEN" }.into(); s["issues"][i]["why"] = v["why"].clone(); done(json!({ "ok": true })); }
         "Delete" => { let i = by(&v["issue"]).unwrap(); let url = all[i]["url"].clone(); let l = s["issues"].as_array_mut().unwrap(); l.remove(i); for x in l.iter_mut().filter(|x| x["parent"] == url) { x["parent"] = Value::Null; } done(json!({ "ok": true })); }
         "Comment" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["comments"].as_array_mut().unwrap().push(json!(["ann", now, v["body"]])); done(json!({ "ok": true })); }

@@ -145,7 +145,7 @@ impl Snapshot {
         by(&mut p);
         self.learn(&p, None)
     }
-    fn set(&mut self, t: Task) { match self.tasks.iter_mut().find(|x| x.url == t.url) { Some(x) => *x = t, None => self.tasks.insert(0, t) } }
+    fn set(&mut self, t: Task) { match self.tasks.iter_mut().find(|x| x.url == t.url) { Some(x) => *x = t, None => self.tasks.push(t) } }
     /// The name of a column: of what it means, or as it stands on the board.
     pub fn column(&self, word: &str) -> Result<String> {
         if let Some(n) = self.columns.get(word) { return Ok(n.to_owned()) }
@@ -210,6 +210,16 @@ pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: &Note) -> Result
     place(k, &mut t, &name)?;
     if let Some(text) = note { github::comment(&t.id, text)?; t.comments += 1; }
     k.settle(&t, was)?;
+    Ok(t)
+}
+/// The next to be done: among what is to do, above the rest.
+pub fn first(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
+    let t = mv(k, repo, n, "todo", &Note { text: None, public: false })?;
+    github::first(&k.board.id, t.card.as_deref().context("card")?)?;
+    k.change(|k| {
+        if let Some(i) = k.tasks.iter().position(|x| x.url == t.url) { let x = k.tasks.remove(i); k.tasks.insert(0, x); }
+        k.touched.insert(t.url.clone(), system::now());
+    })?;
     Ok(t)
 }
 fn place(k: &Snapshot, t: &mut Task, name: &str) -> Result<()> {

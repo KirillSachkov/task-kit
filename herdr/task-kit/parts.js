@@ -6,7 +6,7 @@ import { doing, sign, tint } from './model.js';
 import { dark, showMenu, store } from './store.js';
 import { L, stateText } from './words.js';
 
-const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'next', 'later', 'done', 'contents', 'columns', 'more', 'trash'];
+const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'todo', 'idea', 'idle', 'done', 'contents', 'columns', 'more', 'trash', 'up'];
 export const FONT = () => shared('kit.font')?.ui ?? 'Geist';
 const zoom = () => settings()?.zoom || 1;
 // Where the pointer is in the element that heard of it, in the pixels we write.

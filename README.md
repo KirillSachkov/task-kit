@@ -39,6 +39,7 @@ On Windows the first line is `irm https://raw.githubusercontent.com/KirillSachko
 **Say it to your agent, in any project:**
 
 - “Record a task: the basket forgets the goods after signing in.”
+- “Write down an idea: a game about tea.”
 - “What waits for me?”
 - “Take the next task.”
 - “I accept it, close the task.”
@@ -59,7 +60,7 @@ One button spreads the board over the whole window, with the columns side by sid
 
 ## How it works
 
-Five meanings are enough for the board: later, next, doing, waiting for you, done. Your columns keep their own names; `task-kit column` shows what each means and changes it. A repository everybody can read takes a task only after a plain yes, and an Issue written by a stranger goes to an agent only when you have read it.
+Five meanings are enough for the board: idea, to do, doing, waiting for you, done. An idea is a card nobody has decided on yet: it waits apart, and one step makes a task of it, with everything said about it before. The upper card of what is to do is the next. Your columns keep their own names; `task-kit column` shows what each means and changes it. A repository everybody can read takes a task only after a plain yes, and an Issue written by a stranger goes to an agent only when you have read it.
 
 The board and the projects are written in one file. Keep it in a repository of your own with `task-kit use <file>`, and your other computers and agents read the same.
 

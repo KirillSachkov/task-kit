@@ -23,7 +23,8 @@ export class Panel {
     // repo: the one whose issues are on screen, null follows the thread. closed: sections folded away. open: tasks whose subtasks are shown.
     Object.assign(this, { tab: 'mine', only: null, picking: false, state: null, repo: null, choosing: false, limit: PAGE });
     this.open = new Set();
-    this.closed = new Set();
+    // Ideas wait for no one: their number is seen, a press shows them.
+    this.closed = new Set(['idea']);
     this.words = InputState.new({ placeholder: L('Search the tasks', 'Поиск по задачам') });
     this.words.on('change', (_e, cx) => {
       this.top();

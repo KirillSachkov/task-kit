@@ -1,5 +1,5 @@
 // The tasks in the browser, to look at, to give to an agent and to move, close or delete by hand; agents record them. The page asks the program (src/ask.rs) the same questions as the tab in Herdr; model.js is the tab's own.
-import { again, ago, board as columns, changed, choices, doing, effect, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
+import { again, ago, board as columns, changed, choices, decided, doing, effect, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
 
 // The program writes its language into the page.
 const ru = document.documentElement.lang === 'ru';
@@ -24,9 +24,9 @@ const draw = name => {
   }
   return s;
 };
-const ICON = { right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'], contents: ['M4 6h16', 'M8 12h12', 'M8 18h12'], more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'], minus: ['M5 12h14'], trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'] };
+const ICON = { right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'], contents: ['M4 6h16', 'M8 12h12', 'M8 18h12'], more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'], minus: ['M5 12h14'], up: ['M5 4h14', 'M12 20V9', 'M7 14l5-5 5 5'], trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'] };
 // How far a task is: the same signs as in the tab.
-const SIGNS = { later: '<circle cx="8" cy="8" r="6" stroke-dasharray="2.2 1.57"/>', next: '<circle cx="8" cy="8" r="6"/>', doing: '<circle cx="8" cy="8" r="6"/><path class="full" d="M8 4.500a3.500 3.500 0 0 1 0 7z"/>', waiting: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM7.100 4.200h1.800v4.800H7.100zM7.100 10.200h1.800v1.800H7.100z"/>', done: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM11.900 6.300 7.300 10.900 4.400 8l1.200-1.200 1.700 1.700 3.400-3.400z"/>' };
+const SIGNS = { idea: '<path d="M5.800 11.200c0-1.300-2-2.200-2-4.700a4.200 4.200 0 0 1 8.400 0c0 2.500-2 3.400-2 4.700zM6.300 13.800h3.400"/>', idle: '<circle cx="8" cy="8" r="6" stroke-dasharray="2.2 1.57"/>', todo: '<circle cx="8" cy="8" r="6"/>', doing: '<circle cx="8" cy="8" r="6"/><path class="full" d="M8 4.500a3.500 3.500 0 0 1 0 7z"/>', waiting: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM7.100 4.200h1.800v4.800H7.100zM7.100 10.200h1.800v1.800H7.100z"/>', done: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM11.900 6.300 7.300 10.900 4.400 8l1.200-1.200 1.700 1.700 3.400-3.400z"/>' };
 const icon = (name, press, title, more = {}) => el('button.icon', { onclick: press, title, 'aria-label': title, ...more }, draw(name));
 
 // view: board | project. only: the project the board is narrowed to. repo: whose issues the second view shows. url: the task on the right. pending: address → what a press has made of the task while GitHub does not know it yet.
@@ -115,6 +115,7 @@ function menu(t, x, y) {
   const row = (glyph, name, press, on = false, more = '') => el(`button${more}`, { role: 'menuitem', onclick: press }, el('span.glyph', {}, glyph), el('span', {}, name), on && draw('check'));
   const list = [
     ...choices(t, state.m).map(c => row(columnDot(c), c.name ?? (c.role === 'done' ? L('Done', 'Готово') : L('Open', 'Открыта')), c.on ? close : act(c.ask, c.to ? { to: c.to } : {}), c.on)), el('hr'),
+    t.open && (t.card || !t.parent) && state.m.columns.some(c => c.role === 'todo') && row(draw('up'), L('Do it next', 'Поставить первой'), act('first')),
     t.open && row(draw('x'), L('Not needed', 'Не нужна'), act('done', { dropped: true })),
     t.card && row(draw('minus'), L('Take off the board', 'Убрать с доски'), act('off')),
     row(draw('trash'), L('Delete…', 'Удалить…'), () => {
@@ -178,8 +179,8 @@ function column(c) {
 }
 const wide = matchMedia('(min-width: 761px)');
 function board(m) {
-  // On a wide screen the columns stand as on GitHub, on a phone what waits comes first.
-  return el('div.board', {}, (wide.matches ? columns(m, state.only) : sections(m, state.only, state.column)).map(column));
+  // On a wide screen the columns stand as on GitHub, on a phone what waits comes first and ideas only when asked for.
+  return el('div.board', {}, (wide.matches ? columns(m, state.only) : sections(m, state.only, state.column).filter(c => c.role !== 'idea' || state.column === c.id)).map(column));
 }
 // A task in a list with the light line under it; what is unfolded stands below, one line each.
 function rows(list, more = {}) {
@@ -310,7 +311,7 @@ function task() {
     out.push(el('div.acts', {}, agent && button(state.start ? 'plain' : 'main', 'start', L('Give to an agent', 'Отдать агенту'), () => {
       state.start = !state.start;
       task();
-    }, 'play'), t.open ? button('plain', 'done', L('Done', 'Готово'), () => change(t, 'done'), 'check') : button('plain', 'again', L('Open again', 'Открыть снова'), () => change(t, ...again(t, m)), 'sync'), button('plain', 'copy', L('Copy for an agent', 'Скопировать для агента'), () => copyFor(url), 'copy')));
+    }, 'play'), decided(t, m) ? button('plain', 'decide', decided(t, m), () => change(t, 'move', { to: decided(t, m) }), 'check') : t.open ? button('plain', 'done', L('Done', 'Готово'), () => change(t, 'done'), 'check') : button('plain', 'again', L('Open again', 'Открыть снова'), () => change(t, ...again(t, m)), 'sync'), button('plain', 'copy', L('Copy for an agent', 'Скопировать для агента'), () => copyFor(url), 'copy')));
     if (agent && state.start) {
       const chosen = state.agent ?? (m.agents.some(a => a.id === m.agent) ? m.agent : m.agents[0].id);
       const tick = (key, words) => el('label', {}, el('input', { type: 'checkbox', checked: state[key], onchange: e => {

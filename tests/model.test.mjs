@@ -1,12 +1,12 @@
 // What the tab and the page in the browser share: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { again, ago, board, changed, choices, doing, effect, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
+import { again, ago, board, changed, choices, decided, doing, effect, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
 
 const task = (repo, number, title, more = {}) => ({ id: `${repo}${number}`, url: `https://github.com/ann/${repo}/issues/${number}`, repo: `ann/${repo}`, number, title, open: true, status: null, labels: [], parent: null, card: null, column: null, updated: `2026-12-${10 + number}T00:00:00Z`, ...more });
 const look = {
   projects: [{ name: 'shop', repo: 'ann/Shop' }, { name: 'site', repo: 'ann/site' }],
-  board: { columns: [{ name: 'Later', role: 'later' }, { name: 'Ideas', role: null }, { name: 'In progress', role: 'doing' }, { name: 'Waiting', role: 'waiting' }, { name: 'Done', role: 'done' }] },
+  board: { columns: [{ name: 'Ideas', role: 'idea' }, { name: 'Someday', role: null }, { name: 'In progress', role: 'doing' }, { name: 'Waiting', role: 'waiting' }, { name: 'Done', role: 'done' }] },
   tasks: [
     task('shop', 1, 'Payments', { card: 'a', column: 'In progress', labels: [['money', 'fff']] }), task('shop', 2, 'The form', { parent: 'https://github.com/ann/shop/issues/1' }), task('shop', 3, 'Refunds', { parent: 'https://github.com/ann/shop/issues/1' }),
     task('site', 4, 'A closed one', { card: 'b', column: 'Done', open: false }), task('site', 5, 'Closed, but left in its column', { card: 'c', column: 'Later', open: false }), task('other', 6, 'Payments elsewhere', { card: 'd' }),
@@ -20,23 +20,23 @@ test('columns come as the person needs them', () => {
 });
 test('one column can be chosen, and only then what is closed is shown', () => {
   const m = model(look);
-  assert.deepEqual(tiles(m).map(c => [c.id, c.n]), [['waiting', 0], ['doing', 1], ['later', 0], ['', 1], ['Ideas', 0], ['done', 1]]);
+  assert.deepEqual(tiles(m).map(c => [c.id, c.n]), [['waiting', 0], ['doing', 1], ['', 1], ['Someday', 0], ['idea', 0], ['done', 1]]);
   assert.deepEqual(sections(m, null, 'done').map(c => c.tasks.map(t => t.number)), [[4]]);
-  assert.deepEqual(sections(m, 'shop', 'later').map(c => [c.name, c.tasks.length]), [['Later', 0]]);
+  assert.deepEqual(sections(m, 'shop', 'idea').map(c => [c.name, c.tasks.length]), [['Ideas', 0]]);
   // Opened again on GitHub, its card still among the closed: it must not vanish.
   const again = model({ ...look, tasks: [task('site', 4, 'Opened again', { card: 'b', column: 'Done' })] });
   assert.deepEqual(sections(again).map(c => [c.name, c.tasks.length]), [['Waiting', 0], ['Done', 1]]);
 });
 test('over the whole window the columns stand as on GitHub', () => {
   const m = model(look);
-  assert.deepEqual(board(m).map(c => [c.id, c.tasks.length]), [['', 1], ['later', 0], ['Ideas', 0], ['doing', 1], ['waiting', 0], ['done', 1]]);
+  assert.deepEqual(board(m).map(c => [c.id, c.tasks.length]), [['', 1], ['idea', 0], ['Someday', 0], ['doing', 1], ['waiting', 0], ['done', 1]]);
   assert.deepEqual(board(m, 'site').flatMap(c => c.tasks.map(t => t.number)), [4]);
   assert.deepEqual(board(m, null, 'PAY money').flatMap(c => c.tasks.map(t => t.number)), [1]);
 });
 test('only a card can wait for the person', () => {
   const m = model(look);
   const of = more => sign(task('shop', 9, 'x', more), m)[0];
-  assert.deepEqual([of({ card: 'z', column: 'Waiting' }), of({ status: 'In review' }), of({ status: 'Ready' }), of({}), of({ open: false, status: 'In progress' }), of({ card: 'z', column: 'Done' })], ['waiting', 'doing', 'next', 'later', 'done', 'later']);
+  assert.deepEqual([of({ card: 'z', column: 'Waiting' }), of({ status: 'In review' }), of({ status: 'Ready' }), of({}), of({ open: false, status: 'In progress' }), of({ card: 'z', column: 'Done' })], ['waiting', 'doing', 'todo', 'idle', 'done', 'idle']);
 });
 test('a press is seen before GitHub knows it', () => {
   const m = model(look);
@@ -53,12 +53,22 @@ test('a press is seen before GitHub knows it', () => {
 });
 test('a task goes to any column, a subtask is open or done', () => {
   const m = model(look);
-  assert.deepEqual(choices(m.tasks[0], m).map(c => [c.ask, c.to, c.on]), [['move', 'Later', false], ['move', 'Ideas', false], ['move', 'In progress', true], ['move', 'Waiting', false], ['move', 'Done', false]]);
+  assert.deepEqual(choices(m.tasks[0], m).map(c => [c.ask, c.to, c.on]), [['move', 'Ideas', false], ['move', 'Someday', false], ['move', 'In progress', true], ['move', 'Waiting', false], ['move', 'Done', false]]);
   assert.deepEqual(choices(m.tasks[1], m).map(c => [c.ask, c.on]), [['reopen', true], ['done', false]]);
-  assert.deepEqual([again({ card: 'a' }, m), again({ card: null }, m)], [['move', { to: 'Later' }], ['reopen']]);
+  assert.deepEqual([again({ card: 'a' }, m), again({ card: null }, m)], [['move', { to: 'In progress' }], ['reopen']]);
   // A board without a column for what is closed.
   const bare = model({ ...look, board: { columns: look.board.columns.slice(0, 3) } });
   assert.deepEqual(choices(bare.tasks[0], bare).at(-1).ask, 'done');
+});
+test('an idea becomes a task by one step, the first is done next', () => {
+  const columns = [{ name: 'Ideas', role: 'idea' }, { name: 'To do', role: 'todo' }];
+  const at = day => `2026-12-${day}T00:00:00Z`;
+  const own = { ...look, board: { columns }, tasks: [task('shop', 1, 'a', { card: 'a', column: 'Ideas', created: at(1) }), task('shop', 2, 'b', { card: 'b', column: 'To do' }), task('shop', 3, 'c', { card: 'c', column: 'To do' }), task('shop', 4, 'd', { card: 'd', column: 'Ideas', created: at(20) })] };
+  const m = model(own);
+  assert.deepEqual(m.columns.map(c => c.tasks.map(t => t.number)), [[4, 1], [2, 3]]);
+  assert.deepEqual(m.tasks.map(t => decided(t, m)), ['To do', null, null, 'To do']);
+  const first = t => model(changed(own, new Map([[t.url, effect(t, m, 'first')]]))).columns[1].tasks.map(x => x.number);
+  assert.deepEqual([first(m.tasks[2]), first(m.tasks[0])], [[3, 2], [1, 2, 3]]);
 });
 test('a text is cut at its headings', () => {
   const text = ['Before [it][1].', '## Why `so`', 'a', '```sh', '# not a heading', '```', '### [How](https://x.y) ##', 'b [c][1]', '', '[1]: https://a.b'].join('\n');

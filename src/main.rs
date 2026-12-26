@@ -30,7 +30,7 @@ fn say_json(v: &Value) { say(serde_json::to_string_pretty(v).unwrap_or_default()
 #[derive(Default)]
 struct Line { words: Vec<String>, on: Vec<&'static str>, with: Vec<(&'static str, String)> }
 /// What each option belongs to nobody has to remember: a wrong one is an error of its own.
-const ON: [&str; 8] = ["--json", "--closed", "--public", "--dropped", "--worktree", "--again", "--stranger", "--print"];
+const ON: [&str; 10] = ["--idea", "--first", "--json", "--closed", "--public", "--dropped", "--worktree", "--again", "--stranger", "--print"];
 const WITH: [&str; 11] = ["--project", "--title", "--body", "--column", "--note", "--agent", "--model", "--effort", "--name", "--what", "--port"];
 impl Line {
     fn read(args: Vec<String>) -> Result<Line> {
@@ -86,13 +86,16 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
         "add" => {
             let project = match o.get("--project") { Some(p) => p.to_owned(), None => settings::repo_of(Path::new(".")).and_then(|r| s.of_repo(&r.1).map(|p| p.name.clone())).with_context(|| { let all = s.projects.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "); l!("Which project? --project, one of: {all}", "В какой проект? --project, один из: {all}") })? };
             let title = o.get("--title").map(str::to_owned).unwrap_or_else(|| rest.join(" "));
-            let t = tasks::add(&mut tasks::known(&s)?, &s, &project, &title, &o.long("--body")?.unwrap_or_default(), o.get("--column").unwrap_or("later"), o.on("--public"))?;
+            let t = tasks::add(&mut tasks::known(&s)?, &s, &project, &title, &o.long("--body")?.unwrap_or_default(), o.get("--column").unwrap_or(if o.on("--idea") { "idea" } else { "todo" }), o.on("--public"))?;
             told(&t, &o);
         }
         "move" => {
             let (repo, n) = task(&s)?;
             let to = rest.get(1).cloned().with_context(|| { let all = ROLES[..4].join(", "); l!("Into which column? {all}, or its name", "В какую колонку? {all} или её название") })?;
-            told(&tasks::mv(&mut tasks::known(&s)?, &repo, n, &to, &Note { text: o.long("--note")?.as_deref(), public: o.on("--public") })?, &o);
+            let mut k = tasks::known(&s)?;
+            let mut t = tasks::mv(&mut k, &repo, n, &to, &Note { text: o.long("--note")?.as_deref(), public: o.on("--public") })?;
+            if o.on("--first") { if k.columns.role(&k.column(&to)?) != Some("todo") { bail!(l!("--first goes with the column of what is to do", "--first работает с колонкой того, что нужно сделать")) } t = tasks::first(&mut k, &repo, n)?; }
+            told(&t, &o);
         }
         "done" => {
             let (repo, n) = task(&s)?;
@@ -176,8 +179,8 @@ fn board(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
             let bright = std::io::stdout().is_terminal();
             say(format!("{}  {}", k.board.title, k.board.url));
             // What waits for the person comes first.
-            let mut columns: Vec<&str> = k.board.options.iter().map(|c| c.name.as_str()).filter(|c| k.columns.role(c) != Some("done")).collect();
-            columns.sort_by_key(|c| ["waiting", "doing", "next", "later"].iter().position(|r| k.columns.role(c) == Some(*r)).unwrap_or(9));
+            let mut columns: Vec<&str> = k.board.options.iter().map(|c| c.name.as_str()).filter(|c| !matches!(k.columns.role(c), Some("done" | "idea"))).collect();
+            columns.sort_by_key(|c| ["waiting", "doing", "todo"].iter().position(|r| k.columns.role(c) == Some(*r)).unwrap_or(9));
             let head = l!("Without a column", "Без колонки");
             let inside = |c: &str| k.tasks.iter().filter(|t| t.open && t.card.is_some() && t.column.as_deref() == Some(c)).collect::<Vec<_>>();
             let mut parts: Vec<(&str, Vec<&Task>)> = columns.into_iter().map(|c| (c, inside(c))).collect();
@@ -190,6 +193,8 @@ fn board(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
                 say(if bright { format!("\n\x1b[1m{c}\x1b[0m  {n}") } else { format!("\n{c}  {n}") });
                 for t in here { say(row(s, t)); }
             }
+            // Ideas are many and nobody has decided on them: their number is enough here.
+            if let Some(c) = k.columns.get("idea") { let n = inside(c).len(); if n > 0 { say(l!("\n{c}  {n}: task-kit list --idea", "\n{c}  {n}: task-kit list --idea")); } }
             unanswered(&k);
         }
         Some("new") => {
@@ -221,7 +226,8 @@ fn list(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
     let s = &Settings::read()?;
     let only = o.get("--project").map(|p| s.project(p).map(|p| p.repo.clone())).transpose()?.or(only);
     let words: Vec<String> = words.iter().flat_map(|w| w.split_whitespace()).map(str::to_lowercase).collect();
-    let hit = |t: &&Task| only.as_ref().is_none_or(|r| r.eq_ignore_ascii_case(&t.repo)) && (t.open || o.on("--closed")) && { let all = format!("{} {} {}", t.title, name(s, t), t.labels.iter().map(|l| l.0.as_str()).collect::<Vec<_>>().join(" ")).to_lowercase(); words.iter().all(|w| all.contains(w)) };
+    let column = match (o.get("--column"), o.on("--idea")) { (Some(c), _) => Some(k.column(c)?), (_, true) => Some(k.column("idea")?), _ => None };
+    let hit = |t: &&Task| column.as_ref().is_none_or(|c| t.card.is_some() && t.column.as_ref() == Some(c)) && only.as_ref().is_none_or(|r| r.eq_ignore_ascii_case(&t.repo)) && (t.open || o.on("--closed")) && { let all = format!("{} {} {}", t.title, name(s, t), t.labels.iter().map(|l| l.0.as_str()).collect::<Vec<_>>().join(" ")).to_lowercase(); words.iter().all(|w| all.contains(w)) };
     let found: Vec<&Task> = k.tasks.iter().filter(hit).collect();
     if o.on("--json") { say_json(&json!(found)); return Ok(()) }
     for t in &found { let at = match (&t.column, t.open) { (_, false) => l!("  · closed", "  · закрыта"), (Some(c), _) => format!("  · {c}"), _ => String::new() }; say(format!("{}{at}", row(s, t).trim_start())); }
@@ -299,10 +305,10 @@ fn help() -> String {
     l!("task-kit: your tasks from all projects on one board of GitHub
 
   task-kit                           the board, what waits for you first
-  task-kit list [words]              every open issue: --project P, --closed
+  task-kit list [words]              every open issue: --project P, --column C, --idea, --closed
   task-kit show <task>               its text, subtasks, comments
-  task-kit add \"title\"               --project P, --body T, --column C
-  task-kit move <task> <column>      --note \"what is needed\"
+  task-kit add \"title\"               --project P, --body T, --column C; --idea: only an idea
+  task-kit move <task> <column>      --note \"what is needed\"; todo --first: it is the next
   task-kit done <task>               close: --note \"the result\", --dropped when it is not needed
   task-kit start <task>              an agent takes it: --agent A, --model M, --effort E, --worktree
   task-kit text <task>               the words for an agent, to copy
@@ -311,7 +317,7 @@ fn help() -> String {
   task-kit transfer <task> <project>
 
   task-kit board new | <address>     a new board, or one you have
-  task-kit column <meaning> <name>   later, next, doing, waiting, done
+  task-kit column <meaning> <name>   idea, todo, doing, waiting, done
   task-kit project <folder>          add a project: --name N, --what \"which tasks\"
   task-kit projects, project drop P
   task-kit use <file>                keep the board and the projects in a file of yours
@@ -326,10 +332,10 @@ fn help() -> String {
   - in place of a text reads it from the input, --json is for programs", "task-kit: твои задачи из всех проектов на одной доске GitHub
 
   task-kit                           доска, сверху то, что ждёт тебя
-  task-kit list [слова]              все открытые Issues: --project P, --closed
+  task-kit list [слова]              все открытые Issues: --project P, --column C, --idea, --closed
   task-kit show <задача>             текст, подзадачи, комментарии
-  task-kit add \"название\"            --project P, --body T, --column C
-  task-kit move <задача> <колонка>   --note \"что нужно\"
+  task-kit add \"название\"            --project P, --body T, --column C; --idea: пока только идея
+  task-kit move <задача> <колонка>   --note \"что нужно\"; todo --first: станет следующей
   task-kit done <задача>             закрыть: --note \"результат\", --dropped, если не нужна
   task-kit start <задача>            отдать агенту: --agent A, --model M, --effort E, --worktree
   task-kit text <задача>             текст для агента, чтобы скопировать
@@ -338,7 +344,7 @@ fn help() -> String {
   task-kit transfer <задача> <проект>
 
   task-kit board new | <адрес>       новая доска или та, что есть
-  task-kit column <смысл> <название> later, next, doing, waiting, done
+  task-kit column <смысл> <название> idea, todo, doing, waiting, done
   task-kit project <папка>           добавить проект: --name N, --what \"какие задачи\"
   task-kit projects, project drop P
   task-kit use <файл>                хранить доску и проекты в своём файле

@@ -30,6 +30,7 @@ export class Menu {
     return box
       .children(choices(x, store.m).map((c, i) => row(`c${i}`, c.role ? icon(c.role, 15, tint(c.color, dark())) : dot(tint(c.color, dark()), 8), choiceText(c), c.on ? () => closeOverlay(this.p.overlay) : act(c.ask, c.to ? { to: c.to } : {}), { on: c.on })))
       .child(div().h(1).mx(4).my(4).bg(t.border))
+      .children(x.open && (x.card || !x.parent) && store.m.columns.some(c => c.role === 'todo') ? [row('first', icon('up', 14, t.muted), L('Do it next', 'Поставить первой'), act('first'))] : [])
       .children(x.open ? [row('drop', icon('x', 13, t.muted), L('Not needed', 'Не нужна'), act('done', { dropped: true }))] : [])
       .children(x.card ? [row('off', icon('minus', 13, t.muted), L('Take off the board', 'Убрать с доски'), act('off'))] : [])
       .child(row('delete', icon('trash', 14, t.ansi1), L('Delete…', 'Удалить…'), () => (this.sure = true), { color: t.ansi1 }));

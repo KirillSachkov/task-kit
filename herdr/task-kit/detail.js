@@ -1,7 +1,7 @@
 // One task: its text, what is under it, what was said, and the way to give it to an agent.
 import { div } from 'gpui-kit';
 import { h_flex, v_flex, Scrollbar, ScrollHandle, TextView } from 'gpui-base';
-import { again, ago, doing, parts } from './model.js';
+import { again, ago, decided, doing, parts } from './model.js';
 import { button, dot, empty, icon, iconButton, labels, live, plain, pressed, progress, rule, signOf, spinner, status, still, menu } from './parts.js';
 import { ask, browse, change, give, now, openThread, outside, showMenu, store, tell } from './store.js';
 import { agoText, L } from './words.js';
@@ -174,7 +174,7 @@ export class Detail {
     const agent = x.open && !thread && m.start && m.agents.length;
     out.push(line().children([
       ...(agent ? [button(t, 'tk-start', L('Give to an agent', 'Отдать агенту'), () => give(x), { main: true, glyph: 'play', busy: store.giving === x.url, off: x.stranger && !store.read.has(x.url) })] : []),
-      x.open ? button(t, 'tk-done', L('Done', 'Готово'), () => change(x, 'done'), { glyph: 'check' }) : button(t, 'tk-again', L('Open again', 'Открыть снова'), () => change(x, ...again(x, m)), { glyph: 'reload' }),
+      decided(x, m) ? button(t, 'tk-decide', decided(x, m), () => change(x, 'move', { to: decided(x, m) }), { glyph: 'todo' }) : x.open ? button(t, 'tk-done', L('Done', 'Готово'), () => change(x, 'done'), { glyph: 'check' }) : button(t, 'tk-again', L('Open again', 'Открыть снова'), () => change(x, ...again(x, m)), { glyph: 'reload' }),
       // What else is wanted, to accept, to answer, to put off, the person says to an agent in their own words.
       button(t, 'tk-tell', L('To the chat', 'В чат'), () => this.to(() => tell(L(`The task “${x.title}” ${x.url}: `, `Задача «${x.title}» ${x.url}: `))), { glyph: 'square-pen' }),
       iconButton(t, 'tk-copy', this.copied ? 'check' : 'copy', this.copied ? L('Copied', 'Скопировано') : L('Copy for an agent', 'Скопировать для агента'), () => this.copy()),

@@ -68,7 +68,7 @@ fn a_new_board_has_columns_that_mean_something() {
     fs::write(p.at("github.json"), g.to_string()).unwrap();
     assert!(p.ok(&["board", "new", "Mine"]).contains("projects/2"));
     let roles = p.ok(&["column"]);
-    for r in ["later", "next", "doing", "waiting", "done"] { assert!(roles.contains(r), "{roles}"); }
+    for r in ["idea", "todo", "doing", "waiting", "done"] { assert!(roles.contains(r), "{roles}"); }
     // What GitHub does with a closed task holds on to the key of its own column.
     let g: Value = serde_json::from_slice(&fs::read(p.at("github.json")).unwrap()).unwrap();
     assert_eq!(g["board"]["options"][4]["id"], "o3");
@@ -96,9 +96,9 @@ fn a_list_finds_and_narrows() {
 #[test]
 fn a_task_goes_through_its_life() {
     let p = Place::ready();
-    let made = p.ok(&["add", "Count the goods", "--project", "shop", "--body", "All of them", "--column", "next"]);
-    assert!(made.contains("Next: Count the goods") && made.contains("/shop/issues/21"), "{made}");
-    assert_eq!((p.there("shop", 21)["column"].clone(), p.there("shop", 21)["body"].clone()), (json!("Next"), json!("All of them")));
+    let made = p.ok(&["add", "Count the goods", "--project", "shop", "--body", "All of them", "--column", "todo"]);
+    assert!(made.contains("To do: Count the goods") && made.contains("/shop/issues/21"), "{made}");
+    assert_eq!((p.there("shop", 21)["column"].clone(), p.there("shop", 21)["body"].clone()), (json!("To do"), json!("All of them")));
     p.ok(&["move", "shop#21", "waiting", "--note", "Look at the table"]);
     assert_eq!((p.there("shop", 21)["column"].clone(), p.there("shop", 21)["comments"][0][2].clone()), (json!("Waiting for me"), json!("Look at the table")));
     assert_eq!(p.seen(&url("shop", 21))["column"], "Waiting for me", "the windows know it without asking GitHub");
@@ -112,6 +112,29 @@ fn a_task_goes_through_its_life() {
     assert_eq!(p.there("shop", 21)["why"], "NOT_PLANNED");
     p.ok(&["off", "shop#20"]);
     assert_eq!((p.there("shop", 20)["card"].clone(), p.there("shop", 20)["state"].clone()), (json!(false), json!("OPEN")));
+}
+#[test]
+fn an_idea_waits_apart_and_becomes_a_task() {
+    let p = Place::ready();
+    let out = p.ok(&["board"]);
+    assert!(out.contains("Ideas  2: task-kit list --idea") && !out.contains("Plan the trip"), "{out}");
+    p.ok(&["add", "A game about tea", "--project", "site", "--idea", "--public"]);
+    assert_eq!(p.there("site", 7)["column"], "Ideas");
+    let ideas = p.ok(&["list", "--idea"]);
+    assert!(ideas.contains("site#7") && ideas.contains("home#9") && !ideas.contains("home#7"), "{ideas}");
+    assert_eq!(p.ok(&["list", "--idea", "tea"]).lines().count(), 1);
+    // Decided: the same card, now the next to be done.
+    p.ok(&["move", "site#7", "todo", "--first"]);
+    let todo = || { let v = p.ask(json!({ "ask": "look" })); v["tasks"].as_array().unwrap().iter().filter(|t| t["column"] == "To do").map(|t| t["number"].as_u64().unwrap()).collect::<Vec<_>>() };
+    assert_eq!(todo(), [7, 7, 3], "site#7, home#7, site#3");
+    p.ask(json!({ "ask": "first", "url": url("site", 3) }));
+    let seen = todo();
+    p.ask(json!({ "ask": "sync" }));
+    assert_eq!((seen[0], todo()), (3, seen.clone()), "GitHub keeps the same order");
+    assert!(p.no(&["move", "site#3", "doing", "--first"]).contains("--first"));
+    // A plain task is decided on.
+    p.ok(&["add", "Wash the cups", "--project", "home"]);
+    assert_eq!(p.there("home", 10)["column"], "To do");
 }
 #[test]
 fn what_is_done_with_the_status_of_a_project_is_its_own_business() {
@@ -139,7 +162,7 @@ fn a_repository_everybody_sees_needs_a_yes() {
     assert!(p.no(&["transfer", "home#9", "site"]).contains("--public"));
     p.ok(&["add", "Plain", "--project", "site", "--public"]);
     let moved = p.ok(&["transfer", "home#9", "shop"]);
-    assert!(moved.contains("/shop/issues/21") && p.there("shop", 21)["column"] == "Later", "{moved}");
+    assert!(moved.contains("/shop/issues/21") && p.there("shop", 21)["column"] == "Ideas", "{moved}");
     assert!(p.seen(&url("home", 9)).is_null());
 }
 #[test]
@@ -193,11 +216,11 @@ fn check_names_what_disagrees() {
     let p = Place::ready();
     assert!(p.ok(&["check"]).contains("agree"));
     let mut g: Value = serde_json::from_slice(&fs::read(p.at("github.json")).unwrap()).unwrap();
-    for i in g["issues"].as_array_mut().unwrap() { match i["number"].as_u64() { Some(7) => i["state"] = "CLOSED".into(), Some(14) => { i["card"] = true.into(); i["column"] = "Next".into(); } _ => {} } }
+    for i in g["issues"].as_array_mut().unwrap() { match i["number"].as_u64() { Some(7) => i["state"] = "CLOSED".into(), Some(14) => { i["card"] = true.into(); i["column"] = "To do".into(); } _ => {} } }
     fs::write(p.at("github.json"), g.to_string()).unwrap();
     let o = p.run(&["check"]);
     let out = text(&o.stdout);
-    assert!(o.status.code() == Some(1) && out.contains("closed, but stands in “Next”") && out.contains("a subtask stands on the board"), "{out}");
+    assert!(o.status.code() == Some(1) && out.contains("closed, but stands in “To do”") && out.contains("a subtask stands on the board"), "{out}");
 }
 #[test]
 fn settings_may_lie_in_a_file_of_the_person() {
@@ -345,8 +368,8 @@ fn a_person_moves_closes_and_deletes_by_hand() {
     // The column of the closed closes, and out of it a task is opened again.
     by("move", "shop", 20, Some("Done"));
     assert_eq!((p.there("shop", 20)["state"].clone(), p.there("shop", 20)["column"].clone()), (json!("CLOSED"), json!("Done")));
-    by("move", "shop", 20, Some("Next"));
-    assert_eq!((p.there("shop", 20)["state"].clone(), p.there("shop", 20)["column"].clone()), (json!("OPEN"), json!("Next")));
+    by("move", "shop", 20, Some("To do"));
+    assert_eq!((p.there("shop", 20)["state"].clone(), p.there("shop", 20)["column"].clone()), (json!("OPEN"), json!("To do")));
     // A subtask is closed and opened without a card, and its task counts along.
     let counts = || { let t = p.seen(&url("shop", 12)); (t["done"].as_u64().unwrap(), t["total"].as_u64().unwrap()) };
     assert_eq!(counts(), (1, 3));

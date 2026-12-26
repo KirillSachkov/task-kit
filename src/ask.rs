@@ -37,6 +37,7 @@ pub fn answer(q: &Value) -> Result<Value> {
             look(&s, None)
         }
         "done" => { let (repo, n) = task()?; tasks::done(k, &repo, n, &SILENT, q["dropped"] == true)?; look(&s, None) }
+        "first" => { let (repo, n) = task()?; tasks::first(k, &repo, n)?; look(&s, None) }
         "reopen" => { let (repo, n) = task()?; tasks::reopen(k, &repo, n)?; look(&s, None) }
         "off" => { let (repo, n) = task()?; tasks::off(k, &repo, n)?; look(&s, None) }
         "delete" => { let (repo, n) = task()?; tasks::delete(k, &repo, n)?; look(&s, None) }
@@ -61,7 +62,7 @@ pub fn begin(k: &mut Snapshot, repo: &str, n: u64, a: &start::Ask) -> Result<(Ta
     Ok((t, thread))
 }
 pub fn new_board(title: Option<&str>) -> Result<String> {
-    let (usual, columns) = if crate::lang::russian() { ("Мои задачи", ["Потом", "Дальше", "В работе", "Ждёт меня", "Готово"]) } else { ("My tasks", ["Later", "Next", "In progress", "Waiting for me", "Done"]) };
+    let (usual, columns) = if crate::lang::russian() { ("Мои задачи", ["Идеи", "Сделать", "В работе", "Ждёт меня", "Готово"]) } else { ("My tasks", ["Ideas", "To do", "In progress", "Waiting for me", "Done"]) };
     github::new_board(title.unwrap_or(usual), columns)
 }
 pub fn choose(url: &str) -> Result<()> {

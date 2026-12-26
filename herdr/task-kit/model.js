@@ -44,25 +44,29 @@ export function model(look) {
   const under = new Map();
   for (const t of tasks) if (t.parent) under.set(t.parent, [...(under.get(t.parent) ?? []), t]);
   const columns = look.board.columns.map(c => ({ ...c, tasks: tasks.filter(t => t.card && t.column === c.name) }));
-  for (const c of columns) if (c.role === 'done') c.tasks.sort((a, b) => b.at - a.at);
+  for (const c of columns) {
+    if (c.role === 'done') c.tasks.sort((a, b) => b.at - a.at);
+    // The rest stands as on GitHub: the upper one is the next. Of ideas the newest are looked for.
+    if (c.role === 'idea') c.tasks.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || b.number - a.number);
+  }
   const lost = tasks.filter(t => t.card && !t.column);
   if (lost.length) columns.unshift({ name: null, color: 'GRAY', role: null, tasks: lost });
   return { ...look, tasks, at, under, columns };
 }
 // The sign of a task: where its card stands, else what its own status says. [sign, colour]. Only a card can wait for the person: a review inside a project is not theirs.
-const SIGN = { waiting: 'RED', doing: 'YELLOW', next: 'BLUE', later: 'GRAY', done: 'GREEN' };
+const SIGN = { waiting: 'RED', doing: 'YELLOW', todo: 'BLUE', idea: 'PURPLE', idle: 'GRAY', done: 'GREEN' };
 export function sign(t, m) {
   if (!t.open) return ['done', SIGN.done];
   const c = t.card && m.columns.find(c => c.name === t.column);
   if (c?.role && c.role !== 'done') return [c.role, c.color];
   const s = (t.status ?? '').toLowerCase();
-  const is = /progress|doing|review|в работе|делает|провер/.test(s) ? 'doing' : /next|ready|дальше/.test(s) ? 'next' : 'later';
+  const is = /progress|doing|review|в работе|делает|провер/.test(s) ? 'doing' : /next|ready|дальше/.test(s) ? 'todo' : 'idle';
   return [is, SIGN[is]];
 }
 
 // The columns as the person needs them: what waits for them comes first, what is closed last. `only`: the one the person has chosen, empty or not.
 // Closed tasks are many and nobody waits for them: they come only when asked for. An open one left among them is shown.
-const ORDER = ['waiting', 'doing', 'next', 'later', null, 'done'];
+const ORDER = ['waiting', 'doing', 'todo', null, 'idea', 'done'];
 const wordsOf = text => text.toLowerCase().split(/\s+/).filter(Boolean);
 const has = (t, all) => all.every(w => t.words.includes(w));
 const nameOf = c => c.role ?? c.name ?? '';
@@ -130,19 +134,22 @@ export const doing = thread => (!thread ? null : thread.state === 'working' || t
 
 // Where the person can put a task by hand: [{ ask, to, role, color, name, on }], `ask` and `to` are for the program. A subtask without a card has no column: it is open or done. A name of null is said by the window.
 export function choices(t, m) {
-  if (!t.card && t.parent) return [{ ask: 'reopen', role: 'later', color: SIGN.later, name: null, on: t.open }, { ask: 'done', role: 'done', color: SIGN.done, name: null, on: !t.open }];
+  if (!t.card && t.parent) return [{ ask: 'reopen', role: 'idle', color: SIGN.idle, name: null, on: t.open }, { ask: 'done', role: 'done', color: SIGN.done, name: null, on: !t.open }];
   const all = m.columns.filter(c => c.name !== null).map(({ name, role, color }) => ({ ask: 'move', to: name, role, color, name, on: t.open ? t.column === name : role === 'done' }));
   return all.some(c => c.role === 'done') ? all : [...all, { ask: 'done', role: 'done', color: SIGN.done, name: null, on: !t.open }];
 }
-// How a closed one is opened again: with a card it goes back among what comes next, for among the closed nobody would look for it.
+// How a closed one is opened again: with a card it goes back among what is to do, for among the closed nobody would look for it.
 export function again(t, m) {
-  const to = t.card && ['next', 'later', 'doing'].map(r => m.columns.find(c => c.role === r)).find(Boolean);
+  const to = t.card && ['todo', 'doing', 'idea'].map(r => m.columns.find(c => c.role === r)).find(Boolean);
   return to ? ['move', { to: to.name }] : ['reopen'];
 }
+// An idea becomes a task by one step: into the column of what is to do. Null: it is no idea, or there is no such column.
+export const decided = (t, m) => (t.open && t.card && m.columns.find(c => c.name === t.column)?.role === 'idea' ? m.columns.find(c => c.role === 'todo')?.name ?? null : null);
 // What such a press makes of the task: shown at once, while GitHub is still being told.
 export function effect(t, m, ask, { to } = {}) {
   const end = m.columns.find(c => c.role === 'done')?.name;
   if (ask === 'delete') return { gone: true };
+  if (ask === 'first') return { open: true, card: t.card ?? 'new', column: m.columns.find(c => c.role === 'todo')?.name ?? t.column, first: true };
   if (ask === 'off') return { card: null, column: null };
   if (ask === 'reopen') return { open: true };
   if (ask === 'done' || to === end) return { open: false, ...(t.card || to ? { card: t.card ?? 'new', column: end ?? t.column } : {}) };
@@ -160,5 +167,6 @@ export function changed(look, pending) {
     above.set(t.parent, [by[0] + (now.gone ? -!t.open : t.open - now.open), by[1] - (now.gone ? 1 : 0)]);
     return now.gone ? [] : [now];
   });
+  tasks.sort((a, b) => Boolean(b.first) - Boolean(a.first));
   return { ...look, tasks: tasks.map(t => (above.has(t.url) ? { ...t, done: t.done + above.get(t.url)[0], total: t.total + above.get(t.url)[1] } : t)) };
 }

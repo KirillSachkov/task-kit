@@ -139,6 +139,8 @@ pub fn card(board: &str, issue: &str) -> Result<String> {
 pub fn column(board: &str, card: &str, field: &str, option: &str) -> Result<()> {
     change("Column", "mutation Column($board:ID!,$card:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{projectId:$board,itemId:$card,fieldId:$field,value:{singleSelectOptionId:$option}}){clientMutationId}}", json!({ "board": board, "card": card, "field": field, "option": option })).map(drop)
 }
+/// To the top of the board, and so of its column.
+pub fn first(board: &str, card: &str) -> Result<()> { change("First", "mutation First($board:ID!,$card:ID!){updateProjectV2ItemPosition(input:{projectId:$board,itemId:$card}){clientMutationId}}", json!({ "board": board, "card": card })).map(drop) }
 pub fn off(board: &str, card: &str) -> Result<()> { change("Off", "mutation Off($board:ID!,$card:ID!){deleteProjectV2Item(input:{projectId:$board,itemId:$card}){deletedItemId}}", json!({ "board": board, "card": card })).map(drop) }
 pub fn close(issue: &str, dropped: bool) -> Result<()> { change("Close", "mutation Close($issue:ID!,$why:IssueClosedStateReason!){closeIssue(input:{issueId:$issue,stateReason:$why}){clientMutationId}}", json!({ "issue": issue, "why": if dropped { "NOT_PLANNED" } else { "COMPLETED" } })).map(drop) }
 pub fn reopen(issue: &str) -> Result<()> { change("Reopen", "mutation Reopen($issue:ID!){reopenIssue(input:{issueId:$issue}){clientMutationId}}", json!({ "issue": issue })).map(drop) }
@@ -156,7 +158,7 @@ pub fn new_board(title: &str, columns: [&str; 5]) -> Result<String> {
     let url = b["url"].as_str().context("board")?.to_owned();
     let of = |name: &str| b["field"]["options"].as_array().into_iter().flatten().find(|o| o["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name))).map(|o| o["id"].clone());
     // The three columns GitHub makes keep their keys: its own rules, like “closed means Done”, hold on to them.
-    let options: Vec<Value> = columns.iter().zip([("Todo", "GRAY"), ("", "BLUE"), ("In Progress", "YELLOW"), ("", "RED"), ("Done", "GREEN")]).map(|(name, (was, color))| {
+    let options: Vec<Value> = columns.iter().zip([("", "PURPLE"), ("Todo", "BLUE"), ("In Progress", "YELLOW"), ("", "RED"), ("Done", "GREEN")]).map(|(name, (was, color))| {
         let mut o = json!({ "name": name, "color": color, "description": "" });
         if let Some(id) = of(was) { o["id"] = id; }
         o
