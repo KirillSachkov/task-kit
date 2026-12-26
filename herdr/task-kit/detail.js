@@ -2,20 +2,20 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex, Scrollbar, ScrollHandle, TextView } from 'gpui-base';
 import { again, ago, doing, parts } from './model.js';
-import { button, dot, empty, icon, iconButton, labels, live, pill, plain, pressed, progress, rule, signOf, spinner, status, still, menu } from './parts.js';
-import { act, ask, browse, change, now, openThread, outside, showMenu, store, tell } from './store.js';
+import { button, dot, empty, icon, iconButton, labels, live, plain, pressed, progress, rule, signOf, spinner, status, still, menu } from './parts.js';
+import { ask, browse, change, give, now, openThread, outside, showMenu, store, tell } from './store.js';
 import { agoText, L } from './words.js';
 
 export class Detail {
   // leave: the board over the whole window goes away when the person is led to a chat.
   constructor(cx, { leave = null } = {}) {
-    Object.assign(this, { cx, leave, url: null, whole: null, trail: [], busy: false, error: null, start: false, agent: null, tree: false, sure: false, made: false, contents: false });
+    Object.assign(this, { cx, leave, url: null, whole: null, trail: [], error: null, made: false, contents: false });
     this.kept = new Map();
     this.scroll = ScrollHandle.new();
   }
   open(url, back = true) {
     if (this.url && back && this.url !== url) this.trail.push(this.url);
-    Object.assign(this, { url, whole: this.kept.get(url) ?? null, error: null, start: false, sure: false, copied: false, made: false, contents: false });
+    Object.assign(this, { url, whole: this.kept.get(url) ?? null, error: null, copied: false, made: false, contents: false });
     this.scroll.scroll_to_item(0);
     this.load();
   }
@@ -39,23 +39,6 @@ export class Detail {
       } catch (e) {
         if (this.url === url) this.error = e.message;
       }
-      this.cx.notify();
-    });
-  }
-  // The thread opens as soon as it is there.
-  give(data) {
-    if (this.busy) return;
-    const { url } = this;
-    Object.assign(this, { busy: true, error: null });
-    this.cx.spawn(async () => {
-      try {
-        const a = await act('start', { url, ...data });
-        this.start = false;
-        if (a.thread) this.to(() => openThread(a.thread));
-      } catch (e) {
-        if (this.url === url) this.error = e.message;
-      }
-      this.busy = false;
       this.cx.notify();
     });
   }
@@ -105,7 +88,8 @@ export class Detail {
       .child(iconButton(t, 'tk-out', 'open', L('Open on GitHub', 'Открыть на GitHub'), () => outside(this.url)))
       .children(this.leave ? [iconButton(t, 'tk-shut', 'x', L('Close the task', 'Закрыть задачу'), () => this.close())] : []);
     const body = [];
-    if (this.error) body.push(h_flex().mx(16).mt(12).px(11).py(8).gap(8).items_start().rounded(8).border_1().border_color(t.border).bg(t.hover).text_size(12.5).line_height('18px').child(div().pt(5).child(dot(t.ansi1, 7))).child(div().flex_1().min_w(0).child(this.error)));
+    const wrong = this.error ?? store.refused.get(this.url);
+    if (wrong) body.push(h_flex().mx(16).mt(12).px(11).py(8).gap(8).items_start().rounded(8).border_1().border_color(t.border).bg(t.hover).text_size(12.5).line_height('18px').child(div().pt(5).child(dot(t.ansi1, 7))).child(div().flex_1().min_w(0).child(wrong)));
     if (x) body.push(...this.top(t, m, x), ...this.text(t, m));
     else if (!this.error) body.push(h_flex().p(20).child(spinner(16)));
     // Where each part of the task begins among what scrolls.
@@ -189,23 +173,19 @@ export class Detail {
     if (thread) out.push(h_flex().mx(16).mb(10).pl(12).pr(6).h(40).gap(10).items_center().rounded(8).border_1().border_color(t.border).child(live(t, thread)).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(m.agents.find(a => a.id === thread.agent)?.name ?? thread.agent)).child(button(t, 'tk-thread', L('Open the thread', 'Открыть тред'), () => this.to(() => openThread(thread.thread)), { main: doing(thread) !== 'works' })));
     const agent = x.open && !thread && m.start && m.agents.length;
     out.push(line().children([
-      ...(agent ? [button(t, 'tk-start', L('Give to an agent', 'Отдать агенту'), () => (this.start = !this.start), { main: !this.start, glyph: 'play', busy: this.busy })] : []),
+      ...(agent ? [button(t, 'tk-start', L('Give to an agent', 'Отдать агенту'), () => give(x), { main: true, glyph: 'play', busy: store.giving === x.url, off: x.stranger && !store.read.has(x.url) })] : []),
       x.open ? button(t, 'tk-done', L('Done', 'Готово'), () => change(x, 'done'), { glyph: 'check' }) : button(t, 'tk-again', L('Open again', 'Открыть снова'), () => change(x, ...again(x, m)), { glyph: 'reload' }),
       // What else is wanted, to accept, to answer, to put off, the person says to an agent in their own words.
       button(t, 'tk-tell', L('To the chat', 'В чат'), () => this.to(() => tell(L(`The task “${x.title}” ${x.url}: `, `Задача «${x.title}» ${x.url}: `))), { glyph: 'square-pen' }),
       iconButton(t, 'tk-copy', this.copied ? 'check' : 'copy', this.copied ? L('Copied', 'Скопировано') : L('Copy for an agent', 'Скопировать для агента'), () => this.copy()),
     ]));
-    if (this.start && agent) out.push(this.starting(t, m, x));
+    if (agent && x.stranger) out.push(this.sure(t, x));
     return out;
   }
-  starting(t, m, x) {
-    const agent = this.agent ?? (m.agents.some(a => a.id === m.agent) ? m.agent : m.agents[0].id);
-    const go = () => this.give({ agent, worktree: this.tree, stranger: this.sure });
-    return v_flex().mx(16).mt(8).p(12).gap(10).rounded(10).border_1().border_color(t.border).bg(t.hover)
-      .child(h_flex().w_full().flex_wrap().gap(6).children(m.agents.map(a => pill(t, `tk-a-${a.id}`, a.name, a.id === agent, () => (this.agent = a.id)))))
-      .children(m.start === 'herdr' ? [h_flex().id('tk-tree').gap(8).items_center().cursor_pointer().text_size(12.5).text_color(t.muted).on_click(pressed(() => (this.tree = !this.tree))).child(h_flex().size(16).flex_none().items_center().justify_center().rounded(4).border_1().border_color(this.tree ? t.solid : t.input).when(this.tree, d => d.bg(t.solid).text_color(t.solid_foreground)).children(this.tree ? [icon('check', 11)] : [])).child(L('In a git worktree of its own', 'В отдельном worktree'))] : [])
-      .children(x.stranger ? [h_flex().id('tk-sure').gap(8).items_start().cursor_pointer().text_size(12.5).line_height('18px').on_click(pressed(() => (this.sure = !this.sure))).child(h_flex().mt(1).size(16).flex_none().items_center().justify_center().rounded(4).border_1().border_color(this.sure ? t.solid : t.working).when(this.sure, d => d.bg(t.solid).text_color(t.solid_foreground)).children(this.sure ? [icon('check', 11)] : [])).child(div().flex_1().min_w(0).child(L(`${x.author} has no say in this repository. I have read the text and give it to the agent.`, `${x.author} – посторонний в этом репозитории. Текст прочитан, можно отдать агенту.`)))] : [])
-      .child(h_flex().child(button(t, 'tk-go', L('Start', 'Начать'), go, { main: true, busy: this.busy, off: x.stranger && !this.sure })));
+  // A stranger's words go to an agent only when the person has read them.
+  sure(t, x) {
+    const on = store.read.has(x.url);
+    return h_flex().id('tk-sure').mx(16).mt(10).gap(8).items_start().cursor_pointer().text_size(12.5).line_height('18px').on_click(pressed(() => (on ? store.read.delete(x.url) : store.read.add(x.url)))).child(h_flex().mt(1).size(16).flex_none().items_center().justify_center().rounded(4).border_1().border_color(on ? t.solid : t.working).when(on, d => d.bg(t.solid).text_color(t.solid_foreground)).children(on ? [icon('check', 11)] : [])).child(div().flex_1().min_w(0).child(L(`${x.author} has no say in this repository. I have read the text and it may go to an agent.`, `${x.author} – посторонний в этом репозитории. Текст прочитан, можно отдать агенту.`)));
   }
   text(t, m) {
     const w = this.whole;

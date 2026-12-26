@@ -31,7 +31,7 @@ fn say_json(v: &Value) { say(serde_json::to_string_pretty(v).unwrap_or_default()
 struct Line { words: Vec<String>, on: Vec<&'static str>, with: Vec<(&'static str, String)> }
 /// What each option belongs to nobody has to remember: a wrong one is an error of its own.
 const ON: [&str; 8] = ["--json", "--closed", "--public", "--dropped", "--worktree", "--again", "--stranger", "--print"];
-const WITH: [&str; 9] = ["--project", "--title", "--body", "--column", "--note", "--agent", "--name", "--what", "--port"];
+const WITH: [&str; 11] = ["--project", "--title", "--body", "--column", "--note", "--agent", "--model", "--effort", "--name", "--what", "--port"];
 impl Line {
     fn read(args: Vec<String>) -> Result<Line> {
         let mut l = Line::default();
@@ -110,7 +110,7 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
         "start" => {
             let (repo, n) = task(&s)?;
             let mut k = tasks::known(&s)?;
-            let (t, thread) = ask::begin(&mut k, &repo, n, &start::Ask { agent: o.get("--agent"), worktree: o.on("--worktree"), again: o.on("--again"), stranger: o.on("--stranger") })?;
+            let (t, thread) = ask::begin(&mut k, &repo, n, &start::Ask { agent: o.get("--agent"), model: o.get("--model"), effort: o.get("--effort"), worktree: o.on("--worktree"), again: o.on("--again"), stranger: o.on("--stranger") })?;
             let title = &t.title;
             say(match thread { Some(id) => l!("The agent does “{title}”, thread {id}", "Агент делает «{title}», тред {id}"), None => l!("The agent does “{title}”", "Агент делает «{title}»") });
         }
@@ -304,7 +304,7 @@ fn help() -> String {
   task-kit add \"title\"               --project P, --body T, --column C
   task-kit move <task> <column>      --note \"what is needed\"
   task-kit done <task>               close: --note \"the result\", --dropped when it is not needed
-  task-kit start <task>              an agent takes it: --agent A, --worktree
+  task-kit start <task>              an agent takes it: --agent A, --model M, --effort E, --worktree
   task-kit text <task>               the words for an agent, to copy
   task-kit comment <task> \"words\"    --public, when everybody can read the project
   task-kit off <task>                off the board, the issue stays
@@ -331,7 +331,7 @@ fn help() -> String {
   task-kit add \"название\"            --project P, --body T, --column C
   task-kit move <задача> <колонка>   --note \"что нужно\"
   task-kit done <задача>             закрыть: --note \"результат\", --dropped, если не нужна
-  task-kit start <задача>            отдать агенту: --agent A, --worktree
+  task-kit start <задача>            отдать агенту: --agent A, --model M, --effort E, --worktree
   task-kit text <задача>             текст для агента, чтобы скопировать
   task-kit comment <задача> \"слова\"  --public, если проект открыт для всех
   task-kit off <задача>              снять с доски, Issue останется

@@ -42,7 +42,7 @@ pub fn answer(q: &Value) -> Result<Value> {
         "delete" => { let (repo, n) = task()?; tasks::delete(k, &repo, n)?; look(&s, None) }
         "start" => {
             let (repo, n) = task()?;
-            let (_, thread) = begin(k, &repo, n, &start::Ask { agent: word(q, "agent"), worktree: q["worktree"] == true, again: q["again"] == true, stranger: q["stranger"] == true })?;
+            let (_, thread) = begin(k, &repo, n, &start::Ask { agent: word(q, "agent"), model: word(q, "model"), effort: word(q, "effort"), worktree: q["worktree"] == true, again: q["again"] == true, stranger: q["stranger"] == true })?;
             let mut v = look(&s, None)?;
             v["thread"] = json!(thread);
             Ok(v)

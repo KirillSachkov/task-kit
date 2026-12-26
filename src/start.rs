@@ -61,7 +61,7 @@ pub fn known(t: &Task) -> Result<()> {
     Ok(())
 }
 
-pub struct Ask<'a> { pub agent: Option<&'a str>, pub worktree: bool, pub again: bool, pub stranger: bool }
+pub struct Ask<'a> { pub agent: Option<&'a str>, pub model: Option<&'a str>, pub effort: Option<&'a str>, pub worktree: bool, pub again: bool, pub stranger: bool }
 /// Starts an agent in the folder of the project. Its thread, when the window has one.
 pub fn start(s: &Settings, l: &Local, t: &Task, public: bool, a: &Ask) -> Result<Option<String>> {
     if !t.open { bail!(l!("The task is closed", "Задача закрыта")) }
@@ -81,6 +81,7 @@ pub fn start(s: &Settings, l: &Local, t: &Task, public: bool, a: &Ask) -> Result
     } else {
         let mut c = call(&kit().with_context(|| l!("Nothing here starts agents: there is no herdr-kit. Copy the words for the agent: task-kit text {repo}#…, or name a program of your own: “start” in config.json", "Запускать агентов здесь нечем: herdr-kit не установлен. Скопируй текст для агента: task-kit text {repo}#… или назови свою программу: «start» в config.json"))?);
         c.arg("new").arg("--project").arg(&folder).args(["--agent", &agent, "--title", &title]);
+        for (flag, x) in [("--model", a.model), ("--effort", a.effort)] { if let Some(x) = x { c.args([flag, x]); } }
         if a.worktree { c.arg("--worktree"); }
         c.arg("-");
         c

@@ -303,9 +303,9 @@ fn an_agent_gets_the_task_and_the_card_moves() {
     fs::create_dir_all(kit.parent().unwrap()).unwrap();
     fs::write(&kit, format!("#!/bin/sh\nif [ \"$1\" = threads ]; then echo 'abc123  codex  working  home  \"Collect the papers\"'; exit; fi\necho \"$@\" > '{0}/args'; cat > '{0}/said'; echo \"Started: abc123  codex  working  home\"\n", p.dir.path().display())).unwrap();
     fs::set_permissions(&kit, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(p.ok(&["start", "home#7", "--agent", "codex", "--worktree"]).contains("abc123"));
+    assert!(p.ok(&["start", "home#7", "--agent", "codex", "--model", "gpt-6", "--effort", "high", "--worktree"]).contains("abc123"));
     let (args, said) = (fs::read_to_string(p.at("args")).unwrap(), fs::read_to_string(p.at("said")).unwrap());
-    assert!(args.contains("--agent codex") && args.contains("--worktree") && args.contains("/home"), "{args}");
+    assert!(args.contains("--agent codex") && args.contains("--model gpt-6 --effort high") && args.contains("--worktree") && args.contains("/home"), "{args}");
     assert!(said.contains(&url("home", 7)) && said.contains("task-kit move ann/home#7 waiting"), "{said}");
     assert_eq!(p.there("home", 7)["column"], "In progress");
     assert_eq!(p.ask(json!({ "ask": "threads" }))[url("home", 7)]["state"], "working");

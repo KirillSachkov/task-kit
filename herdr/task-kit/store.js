@@ -1,5 +1,5 @@
 // What the tab knows. Module code runs once, so this is one copy; `turned` draws the tab anew.
-import { exec, home, openOverlay, run, setShared, shared, theme } from 'herdr';
+import { closeOverlay, exec, home, openOverlay, run, setShared, shared, theme } from 'herdr';
 import { changed, effect, model } from './model.js';
 import place from './place.js';
 import { L } from './words.js';
@@ -8,8 +8,9 @@ export const SELF = 'task-kit';
 const TURN = 'task-kit.turn';
 
 // m: the tasks as model() makes them. look: the last answer when there is no board or nothing has been read yet. threads: address → thread.
+// giving: the task an agent is being started for, refused: address → why it was not. read: tasks of strangers the person has read. board: the overlay with the wide board.
 // pending: address → what a press has made of the task while GitHub does not know it yet. changes: how many have come through. deleted: addresses that lead nowhere now.
-export const store = { pending: new Map(), changes: 0, deleted: new Set(), m: null, look: null, error: null, busy: false, asked: 0, synced: 0, threads: {}, here: null };
+export const store = { giving: null, refused: new Map(), read: new Set(), board: null, pending: new Map(), changes: 0, deleted: new Set(), m: null, look: null, error: null, busy: false, asked: 0, synced: 0, threads: {}, here: null };
 let turn = 0;
 export const turned = () => setShared(TURN, ++turn);
 export const watch = () => shared(TURN);
@@ -101,6 +102,28 @@ export async function act(question, data) {
   take(a);
   return a;
 }
+// Who does it is chosen in the menu of the chat, which herdr-kit opens for us; the answer comes in kit.given.
+export function give(task) {
+  store.refused.delete(task.url);
+  if ((shared('kit.takes') ?? []).includes('agent')) please('agent', { ask: task.url, tree: store.m.start === 'herdr' });
+  else store.refused.set(task.url, L('This needs a newer herdr-kit: herdr-kitd update', 'Нужен herdr-kit поновее: herdr-kitd update'));
+}
+// The thread opens as soon as it is there.
+async function begin({ ask: url, agent, model, effort, worktree }) {
+  if (store.giving) return;
+  store.giving = url;
+  turned();
+  try {
+    const a = await act('start', { url, agent, model, effort, worktree, stranger: store.read.has(url) });
+    if (store.board) closeOverlay(store.board);
+    store.board = null;
+    if (a.thread) openThread(a.thread);
+  } catch (e) {
+    store.refused.set(url, e.message);
+  }
+  store.giving = null;
+  turned();
+}
 let counting = null;
 export const threads = () => (counting ??= ask('threads').then(a => {
   if (JSON.stringify(a) === JSON.stringify(store.threads)) return;
@@ -113,7 +136,13 @@ const [LOOK, THREADS, SYNC] = [3000, 4000, 120000];
 export function keepFresh(cx, wanted) {
   let [seen, counted, cwd] = [false, 0, null];
   let working = false;
+  let given = shared('kit.given')?.at ?? 0;
   cx.timer.every(100, () => {
+    const g = shared('kit.given');
+    if (g && g.at > given) {
+      given = g.at;
+      if (store.m && /^https:\/\/github\.com\//.test(g.ask)) cx.spawn(() => begin(g));
+    }
     if (working || !line.length) return;
     working = true;
     cx.spawn(async () => {
@@ -154,4 +183,4 @@ const light = c => [1, 3, 5].reduce((s, i, n) => s + parseInt(c.slice(i, i + 2),
 export const dark = () => light(theme().foreground);
 
 export const showMenu = task => openOverlay({ mod: SELF, kind: 'popup', width: 232, props: { role: 'menu', task: { url: task.url, open: task.open, card: task.card, column: task.column, parent: task.parent, status: task.status } } });
-export const showBoard = only => openOverlay({ mod: SELF, kind: 'dialog', frame: 'none', width: 0.96, height: 0.93, props: { role: 'board', only } });
+export const showBoard = only => (store.board = openOverlay({ mod: SELF, kind: 'dialog', frame: 'none', width: 0.96, height: 0.93, props: { role: 'board', only } }));
