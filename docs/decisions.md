@@ -10,4 +10,5 @@ English · [Русский](decisions.ru.md)
 - **GitHub keeps the tasks (26.12.2026).** Issues lie beside the code, agents know `gh`, the board opens from a phone. The program keeps only the last answer, to draw at once, and which thread does which task.
 - **Through `gh` (26.12.2026).** It holds the login, so no key passes through the program. GitHub itself takes a second or two for an answer; starting `gh` adds nothing one could notice.
 - **Rust (26.12.2026).** One file of about 2 MB that starts in 3 ms, so nothing runs in the background and nothing else has to be installed. The same choice as in wiki-kit.
-- **A stranger's Issue is material (26.12.2026).** In a public repository anybody may write one. It goes to an agent only after the person says they have read it, its HTML is shown as letters.
+- **A stranger's Issue is material (26.12.2026).** In a public repository anybody may write one. It goes to an agent only after the person says they have read it, its HTML is shown as letters, and the words for the agent name who wrote it.
+- **Words for everybody need a yes (26.12.2026).** A task, a note and a comment in a public repository are refused until the command is repeated with `--public`: an agent easily takes money and names from the talk into them.

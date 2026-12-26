@@ -16,7 +16,7 @@ pub fn answer(q: &Value) -> Result<Value> {
     match what {
         "look" => return look(&s, q["have"].as_i64()),
         // `older`: what is younger than so many milliseconds is good enough, another window may have asked just now.
-        "sync" => { if s.board.is_some() && Snapshot::kept(&s).is_none_or(|k| !k.fresh(&s, q["older"].as_i64().unwrap_or(0))) { Snapshot::fetch(&s)?; } return look(&s, q["have"].as_i64()) }
+        "sync" => { if s.board.is_some() && Snapshot::kept(&s).is_none_or(|k| !k.fresh(&s, q["older"].as_i64().unwrap_or(0))) { Snapshot::fetch(&s)?; } return look(&Settings::read()?, q["have"].as_i64()) }
         "here" => {
             let repo = word(q, "cwd").and_then(|c| repo_of(Path::new(c)));
             return Ok(json!({ "repo": repo.as_ref().map(|r| r.1.as_str()), "folder": repo.as_ref().map(|r| system::short(&r.0)), "project": repo.and_then(|r| s.of_repo(&r.1).map(|p| p.name.clone())) }))
@@ -28,11 +28,10 @@ pub fn answer(q: &Value) -> Result<Value> {
     let k = &mut k;
     match what {
         "task" => { let (repo, n) = task()?; whole(k, &repo, n, q["html"] == true) }
-        "text" => { let (repo, n) = task()?; let t = one(k, &repo, n)?; Ok(json!({ "text": start::text(&t, k.public.contains(&t.repo)) })) }
+        "text" => { let (repo, n) = task()?; let (t, public) = tasks::fresh(k, &repo, n)?; Ok(json!({ "text": start::text(&t, public) })) }
         "start" => {
             let (repo, n) = task()?;
-            let t = one(k, &repo, n)?;
-            let thread = begin(&s, k, &t, &start::Ask { agent: word(q, "agent"), worktree: q["worktree"] == true, again: q["again"] == true, stranger: q["stranger"] == true })?;
+            let (_, thread) = begin(k, &repo, n, &start::Ask { agent: word(q, "agent"), worktree: q["worktree"] == true, again: q["again"] == true, stranger: q["stranger"] == true })?;
             let mut v = look(&s, None)?;
             v["thread"] = json!(thread);
             Ok(v)
@@ -41,27 +40,22 @@ pub fn answer(q: &Value) -> Result<Value> {
     }
 }
 
-/// A task that is known, or as GitHub tells of it.
-pub fn one(k: &Snapshot, repo: &str, n: u64) -> Result<Task> {
-    if let Some(t) = k.task(&tasks::url(repo, n)) { return Ok(t.clone()) }
-    Task::of(&github::issue(repo, n, Some(&k.board.id))?).context("GitHub")
-}
 /// The agent goes to work, and the card of the person's task goes to “doing”. A subtask is the project's own: it gets no card.
-pub fn begin(s: &Settings, k: &mut Snapshot, t: &Task, a: &start::Ask) -> Result<Option<String>> {
-    let thread = start::start(s, &Local::read()?, t, k.public.contains(&t.repo), a)?;
-    if t.parent.is_none() || t.card.is_some() { tasks::mv(k, &t.repo, t.number, "doing", None).with_context(|| l!("The agent is at work, but the card has not moved", "Агент работает, но карточка не сдвинулась"))?; }
-    Ok(thread)
+pub fn begin(k: &mut Snapshot, repo: &str, n: u64, a: &start::Ask) -> Result<(Task, Option<String>)> {
+    let (t, public) = tasks::fresh(k, repo, n)?;
+    let thread = start::start(&Settings::read()?, &Local::read()?, &t, public, a)?;
+    if t.parent.is_none() || t.card.is_some() { tasks::mv(k, &t.repo, t.number, "doing", &tasks::Note { text: None, public }).with_context(|| l!("The agent is at work, but the card has not moved", "Агент работает, но карточка не сдвинулась"))?; }
+    Ok((t, thread))
 }
 pub fn new_board(title: Option<&str>) -> Result<String> {
     let (usual, columns) = if crate::lang::russian() { ("Мои задачи", ["Потом", "Дальше", "В работе", "Ждёт меня", "Готово"]) } else { ("My tasks", ["Later", "Next", "In progress", "Waiting for me", "Done"]) };
     github::new_board(title.unwrap_or(usual), columns)
 }
-pub fn choose(s: &mut Settings, url: &str) -> Result<()> {
+pub fn choose(url: &str) -> Result<()> {
     let (owner, n) = github::board_in(url)?;
     let kind = if url.contains("/orgs/") { "orgs" } else { "users" };
     // Another board has other columns; the same one keeps what was said of them.
-    if s.board.as_ref().and_then(|b| github::board_in(&b.url).ok()) != Some((owner.clone(), n)) { s.board = Some(crate::settings::Board { url: format!("https://github.com/{kind}/{owner}/projects/{n}"), ..Default::default() }); }
-    s.save()
+    Settings::change(|s| { if s.board.as_ref().and_then(|b| github::board_in(&b.url).ok()) != Some((owner.clone(), n)) { s.board = Some(crate::settings::Board { url: format!("https://github.com/{kind}/{owner}/projects/{n}"), ..Default::default() }); } Ok(()) })
 }
 
 fn look(s: &Settings, have: Option<i64>) -> Result<Value> {

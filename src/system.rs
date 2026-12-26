@@ -28,13 +28,23 @@ fn put(path: &Path, body: &[u8], own: bool) -> Result<()> {
     let dir = path.parent().context("no folder")?;
     fs::create_dir_all(dir)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let new = dir.join(format!(".{name}.{}.new", std::process::id()));
+    // The page answers several questions at once, each with a file of its own.
+    static NTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let new = dir.join(format!(".{name}.{}.{}.new", std::process::id(), NTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)] if own { std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600); }
     o.open(&new).and_then(|mut f| std::io::Write::write_all(&mut f, body)).inspect_err(|_| { let _ = fs::remove_file(&new); }).with_context(|| new.display().to_string())?;
     if !own && let Ok(old) = fs::metadata(path) { let _ = fs::set_permissions(&new, old.permissions()); }
     fs::rename(&new, path).inspect_err(|_| { let _ = fs::remove_file(&new); }).with_context(|| path.display().to_string())
+}
+
+/// While it is held, nobody else reads this folder's files to write them again: several agents work at once.
+pub fn hold(dir: &Path) -> Result<fs::File> {
+    fs::create_dir_all(dir)?;
+    let f = fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(".lock"))?;
+    f.lock()?;
+    Ok(f)
 }
 
 /// `~/notes`, `./notes` and `notes` as a whole path. Windows' own `\\?\` in front is taken away: other programs do not read it.

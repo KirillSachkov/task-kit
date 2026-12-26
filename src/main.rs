@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use settings::{Local, ROLES, Settings};
 use std::{io::{IsTerminal, Read, Write}, path::Path, process::ExitCode};
-use tasks::{Snapshot, Task};
+use tasks::{Note, Snapshot, Task};
 
 fn main() -> ExitCode {
     lang::set(Local::read().ok().and_then(|b| b.lang).as_deref());
@@ -65,18 +65,20 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
     let rest = &o.words[o.words.len().min(1)..];
     let first = || rest.first().map(String::as_str);
     let need = |what: String| first().with_context(|| l!("Name {what}", "Укажи {what}"));
-    let mut s = Settings::read()?;
+    // What repairs the settings, or needs none, must work when their file is gone or spoilt.
+    let without = ["help", "version", "use", "where", "stop", "herdr", "skill", "lang", "setup", "refresh", "upgrade", "uninstall"];
+    let s = if o.words.first().is_some_and(|w| without.contains(&w.as_str())) { Settings::default() } else { Settings::read()? };
     let task = |s: &Settings| -> Result<(String, u64)> { tasks::address(s, need(l!("a task: its address, project#7, or #7 in the folder of the project", "задачу: адрес, project#7 или #7 в папке проекта"))?, Path::new(".")) };
     match o.words.first().map_or("board", String::as_str) {
         "help" => say(help()),
         "version" => say(format!("task-kit {}", env!("CARGO_PKG_VERSION"))),
-        "board" => board(&mut s, &o, rest)?,
+        "board" => board(&s, &o, rest)?,
         "column" => {
-            let k = tasks::known(&s)?;
+            // The column may have been made on GitHub a moment ago.
+            let k = Snapshot::fetch(&s)?;
             let Some(role) = first() else { for c in &k.board.options { say(format!("{:8} {}", k.columns.role(&c.name).unwrap_or("–"), c.name)); } return Ok(ExitCode::SUCCESS) };
             let name = k.column(rest.get(1).with_context(|| l!("Name the column as it stands on the board", "Назови колонку так, как она стоит на доске"))?)?;
-            s.board.as_mut().context("board")?.columns.set(role, &name)?;
-            s.save()?;
+            Settings::change(|s| s.board.as_mut().context("board")?.columns.set(role, &name))?;
             say(format!("{role} = {name}"));
         }
         "list" => list(&s, &o, rest)?,
@@ -90,26 +92,25 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
         "move" => {
             let (repo, n) = task(&s)?;
             let to = rest.get(1).cloned().with_context(|| { let all = ROLES[..4].join(", "); l!("Into which column? {all}, or its name", "В какую колонку? {all} или её название") })?;
-            told(&tasks::mv(&mut tasks::known(&s)?, &repo, n, &to, o.long("--note")?.as_deref())?, &o);
+            told(&tasks::mv(&mut tasks::known(&s)?, &repo, n, &to, &Note { text: o.long("--note")?.as_deref(), public: o.on("--public") })?, &o);
         }
         "done" => {
             let (repo, n) = task(&s)?;
-            let t = tasks::done(&mut tasks::known(&s)?, &repo, n, o.long("--note")?.as_deref(), o.on("--dropped"))?;
+            let t = tasks::done(&mut tasks::known(&s)?, &repo, n, &Note { text: o.long("--note")?.as_deref(), public: o.on("--public") }, o.on("--dropped"))?;
             told(&t, &o);
             if t.total > t.done && !o.on("--json") { let left = t.total - t.done; say(l!("Still open under it: {left}", "Внутри ещё открыто: {left}")); }
         }
-        "comment" => { let (repo, n) = task(&s)?; let text = match rest.get(1).map(String::as_str) { None | Some("-") => { let mut t = String::new(); std::io::stdin().read_to_string(&mut t)?; t } Some(_) => rest[1..].join(" ") }; told(&tasks::comment(&mut tasks::known(&s)?, &repo, n, text.trim())?, &o); }
+        "comment" => { let (repo, n) = task(&s)?; let text = match rest.get(1).map(String::as_str) { None | Some("-") => { let mut t = String::new(); std::io::stdin().read_to_string(&mut t)?; t } Some(_) => rest[1..].join(" ") }; told(&tasks::comment(&mut tasks::known(&s)?, &repo, n, &Note { text: Some(text.trim()), public: o.on("--public") })?, &o); }
         "off" => { let (repo, n) = task(&s)?; let t = tasks::off(&mut tasks::known(&s)?, &repo, n)?; let u = &t.url; say(l!("Off the board, the issue stays: {u}", "Снята с доски, сам Issue остался: {u}")) }
         "transfer" => {
             let (repo, n) = task(&s)?;
             told(&tasks::transfer(&mut tasks::known(&s)?, &s, &repo, n, rest.get(1).with_context(|| l!("To which project?", "В какой проект?"))?, o.on("--public"))?, &o);
         }
-        "text" => { let (repo, n) = task(&s)?; let k = tasks::known(&s)?; let t = ask::one(&k, &repo, n)?; say(start::text(&t, k.public.contains(&t.repo))) }
+        "text" => { let (repo, n) = task(&s)?; let k = tasks::known(&s)?; let (t, public) = tasks::fresh(&k, &repo, n)?; if !o.on("--stranger") { start::known(&t)?; } say(start::text(&t, public)) }
         "start" => {
             let (repo, n) = task(&s)?;
             let mut k = tasks::known(&s)?;
-            let t = ask::one(&k, &repo, n)?;
-            let thread = ask::begin(&s, &mut k, &t, &start::Ask { agent: o.get("--agent"), worktree: o.on("--worktree"), again: o.on("--again"), stranger: o.on("--stranger") })?;
+            let (t, thread) = ask::begin(&mut k, &repo, n, &start::Ask { agent: o.get("--agent"), worktree: o.on("--worktree"), again: o.on("--again"), stranger: o.on("--stranger") })?;
             let title = &t.title;
             say(match thread { Some(id) => l!("The agent does “{title}”, thread {id}", "Агент делает «{title}», тред {id}"), None => l!("The agent does “{title}”", "Агент делает «{title}»") });
         }
@@ -118,7 +119,7 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
             for b in &bad { say(b); }
             if bad.is_empty() { say(l!("The board and the tasks agree", "Доска и задачи сходятся")); } else { return Ok(ExitCode::from(1)) }
         }
-        "project" | "projects" => project(&mut s, &o, rest)?,
+        "project" | "projects" => project(&s, &o, rest)?,
         "use" => { let at = system::short(&settings::take(need(l!("a file for the board and the projects", "файл для доски и проектов"))?)?); say(l!("The board and the projects are in {at}", "Доска и проекты записаны в {at}")) }
         "rules" => if let Some(p) = s.rules()? { say(p.display().to_string()) },
         "where" => say(settings::file()?.display().to_string()),
@@ -164,19 +165,27 @@ fn row(s: &Settings, t: &Task) -> String {
 }
 fn unanswered(k: &Snapshot) { for (r, why) in &k.failed { eprintln!("{}", l!("{r} did not answer: {why}", "{r} не отвечает: {why}")); } }
 
-fn board(s: &mut Settings, o: &Line, words: &[String]) -> Result<()> {
+fn board(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
     match words.first().map(String::as_str) {
         None => {
             if s.board.is_none() { say(l!("No board is chosen yet.\n  task-kit board new         a new private one on your GitHub\n  task-kit board <address>   one you have already\n  task-kit help              everything else", "Доска ещё не выбрана.\n  task-kit board new       новая закрытая доска на твоём GitHub\n  task-kit board <адрес>   та, что уже есть\n  task-kit help            все команды")); return Ok(()) }
             let k = Snapshot::fetch(s)?;
-            if o.on("--json") { say_json(&json!({ "board": k.board.url, "columns": k.board.options.iter().map(|c| json!({ "name": c.name, "means": k.columns.role(&c.name), "tasks": k.tasks.iter().filter(|t| t.card.is_some() && t.column.as_ref() == Some(&c.name) && t.open).collect::<Vec<_>>() })).collect::<Vec<_>>() })); return Ok(()) }
+            let s = &Settings::read()?;
+            let loose: Vec<&Task> = k.tasks.iter().filter(|t| t.open && t.card.is_some() && t.column.is_none()).collect();
+            if o.on("--json") { say_json(&json!({ "board": k.board.url, "columns": k.board.options.iter().map(|c| json!({ "name": c.name, "means": k.columns.role(&c.name), "tasks": k.tasks.iter().filter(|t| t.card.is_some() && t.column.as_ref() == Some(&c.name) && t.open).collect::<Vec<_>>() })).collect::<Vec<_>>(), "without_column": loose })); return Ok(()) }
             let bright = std::io::stdout().is_terminal();
             say(format!("{}  {}", k.board.title, k.board.url));
             // What waits for the person comes first.
             let mut columns: Vec<&str> = k.board.options.iter().map(|c| c.name.as_str()).filter(|c| k.columns.role(c) != Some("done")).collect();
             columns.sort_by_key(|c| ["waiting", "doing", "next", "later"].iter().position(|r| k.columns.role(c) == Some(*r)).unwrap_or(9));
-            for c in columns {
-                let here: Vec<&Task> = k.tasks.iter().filter(|t| t.open && t.card.is_some() && t.column.as_deref() == Some(c)).collect();
+            let head = l!("Without a column", "Без колонки");
+            let inside = |c: &str| k.tasks.iter().filter(|t| t.open && t.card.is_some() && t.column.as_deref() == Some(c)).collect::<Vec<_>>();
+            let mut parts: Vec<(&str, Vec<&Task>)> = columns.into_iter().map(|c| (c, inside(c))).collect();
+            let always = parts.len();
+            // An open task nobody would look for: in “done”, or in no column at all.
+            if let Some(c) = k.columns.get("done") { parts.push((c, inside(c))); }
+            parts.push((&head, loose));
+            for (_, (c, here)) in parts.into_iter().enumerate().filter(|(i, p)| *i < always || !p.1.is_empty()) {
                 let n = here.len();
                 say(if bright { format!("\n\x1b[1m{c}\x1b[0m  {n}") } else { format!("\n{c}  {n}") });
                 for t in here { say(row(s, t)); }
@@ -187,11 +196,11 @@ fn board(s: &mut Settings, o: &Line, words: &[String]) -> Result<()> {
             if let Some(b) = &s.board { let u = &b.url; bail!(l!("There is a board already: {u}. To take another, name its address: task-kit board <address>", "Доска уже есть: {u}. Чтобы взять другую, назови её адрес: task-kit board <адрес>")) }
             let title = words[1..].join(" ");
             let url = ask::new_board(Some(title.as_str()).filter(|t| !t.is_empty()))?;
-            ask::choose(s, &url)?;
+            ask::choose(&url)?;
             say(l!("The board is made: {url}", "Доска создана: {url}"));
         }
         Some(url) => {
-            let k = { github::board(url)?; ask::choose(s, url)?; Snapshot::fetch(s)? };
+            let k = { github::board(url)?; ask::choose(url)?; Snapshot::fetch(&Settings::read()?)? };
             let (title, n) = (&k.board.title, k.tasks.iter().filter(|t| t.open && t.card.is_some()).count());
             say(l!("The board is “{title}”, {n} open tasks", "Доска – «{title}», открытых задач: {n}"));
             for c in &k.board.options { say(format!("  {:8} {}", k.columns.role(&c.name).unwrap_or("–"), c.name)); }
@@ -208,6 +217,9 @@ fn list(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
     if let Some(r) = &only { asked.projects.retain(|p| &p.repo == r); }
     let whole = only.is_none() && !o.on("--closed");
     let k = if whole { Snapshot::fetch(s)? } else { Snapshot::fetch_only(&asked, o.on("--closed"))? };
+    // A repository may have got another name on GitHub: the answer has corrected the list.
+    let s = &Settings::read()?;
+    let only = o.get("--project").map(|p| s.project(p).map(|p| p.repo.clone())).transpose()?.or(only);
     let words: Vec<String> = words.iter().flat_map(|w| w.split_whitespace()).map(str::to_lowercase).collect();
     let hit = |t: &&Task| only.as_ref().is_none_or(|r| r.eq_ignore_ascii_case(&t.repo)) && (t.open || o.on("--closed")) && { let all = format!("{} {} {}", t.title, name(s, t), t.labels.iter().map(|l| l.0.as_str()).collect::<Vec<_>>().join(" ")).to_lowercase(); words.iter().all(|w| all.contains(w)) };
     let found: Vec<&Task> = k.tasks.iter().filter(hit).collect();
@@ -236,20 +248,20 @@ fn show(s: &Settings, repo: &str, n: u64, as_json: bool) -> Result<()> {
     Ok(())
 }
 
-fn project(s: &mut Settings, o: &Line, words: &[String]) -> Result<()> {
+fn project(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
     match words.first().map(String::as_str) {
         None => {
             if o.on("--json") { say_json(&json!(s.projects)); return Ok(()) }
             if s.projects.is_empty() { say(l!("No project yet: task-kit project <folder>", "Проектов пока нет: task-kit project <папка>")); }
             for p in &s.projects { say(format!("{}  {}  {}{}", p.name, p.repo, p.path.as_deref().unwrap_or("–"), p.what.as_ref().map(|w| format!("\n    {w}")).unwrap_or_default())); }
         }
-        Some("drop") => { let p = s.drop(words.get(1).with_context(|| l!("Name a project", "Назови проект"))?)?; s.save()?; let n = &p.name; say(l!("“{n}” is off the list, the repository stays", "«{n}» убран из списка, репозиторий остался")) }
+        Some("drop") => { let w = words.get(1).with_context(|| l!("Name a project", "Назови проект"))?; let p = Settings::change(|s| s.drop(w))?; let n = &p.name; say(l!("“{n}” is off the list, the repository stays", "«{n}» убран из списка, репозиторий остался")) }
         Some(w) => {
             // The name of a known project is enough to say more of it.
             let known = s.project(w).ok().map(|p| p.repo.clone()).filter(|_| !Path::new(w).is_dir());
-            let p = s.add(known.as_deref().unwrap_or(w), o.get("--name"), o.get("--what"))?;
-            if known.is_none() { github::repo(&p.repo)?; }
-            s.save()?;
+            let put = |s: &mut Settings| s.add(known.as_deref().unwrap_or(w), o.get("--name"), o.get("--what"));
+            if known.is_none() { github::repo(&put(&mut s.clone())?.repo)?; }
+            let p = Settings::change(put)?;
             say(format!("{}  {}  {}", p.name, p.repo, p.path.as_deref().unwrap_or("–")));
         }
     }
@@ -294,7 +306,7 @@ fn help() -> String {
   task-kit done <task>               close: --note \"the result\", --dropped when it is not needed
   task-kit start <task>              an agent takes it: --agent A, --worktree
   task-kit text <task>               the words for an agent, to copy
-  task-kit comment <task> \"words\"
+  task-kit comment <task> \"words\"    --public, when everybody can read the project
   task-kit off <task>                off the board, the issue stays
   task-kit transfer <task> <project>
 
@@ -321,7 +333,7 @@ fn help() -> String {
   task-kit done <задача>             закрыть: --note \"результат\", --dropped, если не нужна
   task-kit start <задача>            отдать агенту: --agent A, --worktree
   task-kit text <задача>             текст для агента, чтобы скопировать
-  task-kit comment <задача> \"слова\"
+  task-kit comment <задача> \"слова\"  --public, если проект открыт для всех
   task-kit off <задача>              снять с доски, Issue останется
   task-kit transfer <задача> <проект>
 

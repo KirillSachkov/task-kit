@@ -74,11 +74,11 @@ pub fn board(url: &str) -> Result<(Value, Vec<Value>, String)> {
     }
 }
 
-pub struct Repo { pub public: bool, pub issues: Vec<Value> }
+pub struct Repo { pub name: String, pub public: bool, pub issues: Vec<Value> }
 /// Issues of several repositories in one question: GitHub takes a second for each question, however small.
 pub fn issues(repos: &[&str], closed: bool) -> Vec<Result<Repo>> {
     let states = if closed { "[OPEN,CLOSED]" } else { "[OPEN]" };
-    let part = |after: &str| format!("visibility issues(states:{states},first:100,after:{after},orderBy:{{field:UPDATED_AT,direction:DESC}}){{pageInfo{{hasNextPage endCursor}} nodes{{{ISSUE}}}}}");
+    let part = |after: &str| format!("nameWithOwner visibility issues(states:{states},first:100,after:{after},orderBy:{{field:UPDATED_AT,direction:DESC}}){{pageInfo{{hasNextPage endCursor}} nodes{{{ISSUE}}}}}");
     let quoted = |s: &str| Value::from(s).to_string();
     let q = repos.iter().enumerate().map(|(i, r)| { let (o, n) = two(r).unwrap_or((r, "")); format!("r{i}:repository(owner:{},name:{}){{{}}}", quoted(o), quoted(n), part("null")) }).collect::<Vec<_>>().join(" ");
     let (v, errors) = match ask("Issues", &format!("query Issues{{{q}}}"), json!({})) {
@@ -92,11 +92,12 @@ pub fn issues(repos: &[&str], closed: bool) -> Vec<Result<Repo>> {
             bail!("{}", errors.iter().find(|e| e["path"][0] == name.as_str()).and_then(|e| e["message"].as_str()).unwrap_or("GitHub"))
         }
         let public = now["visibility"] == "PUBLIC";
+        let name = now["nameWithOwner"].as_str().unwrap_or(r).to_owned();
         let mut all: Vec<Value> = vec![];
         loop {
             all.extend(now["issues"]["nodes"].as_array().into_iter().flatten().cloned());
             let page = &now["issues"]["pageInfo"];
-            if page["hasNextPage"] != true { return Ok(Repo { public, issues: all }) }
+            if page["hasNextPage"] != true { return Ok(Repo { name, public, issues: all }) }
             let (o, n) = two(r)?;
             let after = page["endCursor"].to_string();
             now = ask("Issues", &format!("query Issues{{r0:repository(owner:{},name:{}){{{}}}}}", quoted(o), quoted(n), part(&after)), json!({}))?.0["r0"].clone();

@@ -39,6 +39,7 @@ impl Place {
     fn ok(&self, args: &[&str]) -> String { let o = self.run(args); assert!(o.status.success(), "{args:?}\n{}{}", text(&o.stdout), text(&o.stderr)); text(&o.stdout) }
     fn no(&self, args: &[&str]) -> String { let o = self.run(args); assert!(!o.status.success(), "{args:?} went through: {}", text(&o.stdout)); text(&o.stderr) }
     fn ask(&self, q: Value) -> Value { serde_json::from_str(&self.ok(&["ask", &q.to_string()])).unwrap() }
+    fn github(&self, change: impl FnOnce(&mut Value)) { let at = self.at("github.json"); let mut g: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap(); change(&mut g); fs::write(at, g.to_string()).unwrap(); }
     /// The issue as GitHub has it.
     fn there(&self, repo: &str, n: u64) -> Value { let g: Value = serde_json::from_slice(&fs::read(self.at("github.json")).unwrap()).unwrap(); g["issues"].as_array().unwrap().iter().find(|i| i["repo"] == format!("ann/{repo}") && i["number"] == n).cloned().unwrap() }
     fn seen(&self, url: &str) -> Value { self.ask(json!({ "ask": "look" }))["tasks"].as_array().unwrap().iter().find(|t| t["url"] == url).cloned().unwrap_or_default() }
@@ -209,8 +210,88 @@ fn settings_may_lie_in_a_file_of_the_person() {
     let mut v = v; v["rules"] = "tasks.md".into();
     fs::write(&at, v.to_string()).unwrap();
     assert!(p.ok(&["rules"]).trim().ends_with("tasks.md"));
-    fs::remove_file(&at).unwrap();
-    assert!(p.no(&["projects"]).contains("gone"));
+    // Lines of the person's own outlive a change.
+    let mut v: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    (v["note"], v["projects"][0]["note"], v["board"]["note"]) = ("a".into(), "b".into(), "c".into());
+    fs::write(&at, v.to_string()).unwrap();
+    p.ok(&["project", "shop", "--what", "the shop"]);
+    let v: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    assert_eq!((&v["note"], &v["projects"][0]["note"], &v["board"]["note"], &v["projects"][1]["what"]), (&json!("a"), &json!("b"), &json!("c"), &json!("the shop")));
+    // A file of another program is not ours to write.
+    fs::write(p.at("shop/tasks.json"), "{\"version\":\"2.0.0\",\"tasks\":[]}").unwrap();
+    assert!(p.no(&["use", &p.at("shop").display().to_string()]).contains("another program"));
+    // Gone or spoilt, the file stops the tasks, but not the repair.
+    for spoil in [true, false] {
+        if spoil { fs::write(&at, "<<<<<<< HEAD").unwrap() } else { fs::remove_file(&at).unwrap() }
+        let why = p.no(&["projects"]);
+        assert!(if spoil { why.contains("tasks.json") } else { why.contains("gone") }, "{why}");
+        for w in ["help", "version", "where"] { p.ok(&[w]); }
+    }
+    p.ok(&["use", &p.at("other.json").display().to_string()]);
+    assert!(p.ok(&["projects"]).contains("No project"));
+}
+#[test]
+fn projects_added_at_once_are_all_kept() {
+    let p = Place::new();
+    p.ok(&["board", "https://github.com/users/ann/projects/1"]);
+    let all: Vec<_> = ["home", "shop", "site"].iter().map(|n| p.command(&["project", &p.at(n).display().to_string()]).env("FAKE_GH_SLOW", "300").stdout(std::process::Stdio::null()).spawn().unwrap()).collect();
+    for mut c in all { assert!(c.wait().unwrap().success()); }
+    assert_eq!(p.ok(&["projects"]).lines().count(), 3);
+}
+#[test]
+fn a_column_made_a_moment_ago_and_a_changed_mind() {
+    let p = Place::ready();
+    p.github(|g| g["board"]["options"].as_array_mut().unwrap().push(json!({ "id": "new", "name": "In review", "color": "RED" })));
+    p.ok(&["column", "waiting", "In review"]);
+    p.ok(&["column", "waiting", "In progress"]);
+    p.ok(&["column", "doing", "In progress"]);
+    assert!(p.ok(&["column"]).contains("doing    In progress"));
+    p.ok(&["move", "home#7", "doing"]);
+}
+#[test]
+fn no_open_task_of_the_board_is_hidden() {
+    let p = Place::ready();
+    p.github(|g| for i in g["issues"].as_array_mut().unwrap() { match i["number"].as_u64() { Some(7) => i["column"] = Value::Null, Some(9) => i["column"] = "Done".into(), _ => {} } });
+    let out = p.ok(&[]);
+    assert!(out.contains("Without a column  1\n  home#7") && out.contains("Done  1\n  home#9"), "{out}");
+    let v: Value = serde_json::from_str(&p.ok(&["board", "--json"])).unwrap();
+    assert_eq!(v["without_column"][0]["number"], 7);
+}
+#[test]
+fn words_for_everybody_need_a_yes() {
+    let p = Place::ready();
+    let was = p.there("site", 3);
+    for a in [vec!["move", "site#3", "waiting", "--note", "Pay 40000"], vec!["done", "site#3", "--note", "Paid"], vec!["comment", "site#3", "Paid"]] { assert!(p.no(&a).contains("--public"), "{a:?}"); }
+    assert_eq!(p.there("site", 3), was);
+    p.ok(&["move", "site#3", "waiting"]);
+    p.ok(&["comment", "site#3", "Done, look", "--public"]);
+}
+#[test]
+fn a_renamed_repository_keeps_its_tasks() {
+    let p = Place::ready();
+    p.github(|g| {
+        let r = g["repos"].as_array_mut().unwrap().iter_mut().find(|r| r["name"] == "ann/shop").unwrap();
+        (r["was"], r["name"]) = ("ann/shop".into(), "ann/store".into());
+        for i in g["issues"].as_array_mut().unwrap() { for k in ["repo", "url", "parent"] { if let Some(v) = i[k].as_str() { i[k] = v.replace("ann/shop", "ann/store").into(); } } }
+    });
+    assert!(p.ok(&["list", "--project", "shop"]).contains("shop#12"));
+    assert!(p.ok(&["projects"]).contains("ann/store"));
+    assert!(p.ok(&["show", "shop#12"]).contains("ann/store/issues/12"));
+}
+#[test]
+fn a_page_asked_many_times_at_once_answers_each_time() {
+    use std::{io::{Read, Write}, net::TcpStream};
+    let p = Place::ready();
+    let at = p.ok(&["open", "--print"]);
+    let (port, key) = at.trim().strip_prefix("http://127.0.0.1:").unwrap().split_once("/?key=").unwrap();
+    std::thread::scope(|t| for _ in 0..12 { t.spawn(|| {
+        let (body, mut s) = ("{\"ask\":\"sync\"}", TcpStream::connect(format!("127.0.0.1:{port}")).unwrap());
+        write!(s, "POST /ask HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: task-kit-{port}={key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        let mut o = String::new();
+        s.read_to_string(&mut o).unwrap();
+        assert!(o.contains("\"tasks\"") && !o.contains("\"error\""), "{}", &o[..o.len().min(400)]);
+    }); });
+    p.ok(&["stop"]);
 }
 #[cfg(unix)]
 #[test]
@@ -229,7 +310,13 @@ fn an_agent_gets_the_task_and_the_card_moves() {
     assert_eq!(p.there("home", 7)["column"], "In progress");
     assert_eq!(p.ask(json!({ "ask": "threads" }))[url("home", 7)]["state"], "working");
     assert!(p.no(&["start", "home#7"]).contains("--again"));
-    assert!(p.no(&["start", "site#5"]).contains("--stranger"));
+    for w in ["start", "text"] { assert!(p.no(&[w, "site#5"]).contains("--stranger"), "{w}"); }
+    let words = p.ok(&["text", "site#5", "--stranger"]);
+    assert!(words.contains("a stranger here") && words.contains("--public") && !words.contains(p.there("site", 5)["title"].as_str().unwrap()), "{words}");
+    // Closed on GitHub since it was read: no agent takes it, and it stays closed.
+    p.github(|g| for i in g["issues"].as_array_mut().unwrap() { if i["repo"] == "ann/home" && i["number"] == 9 { i["state"] = "CLOSED".into(); } });
+    assert!(p.no(&["start", "home#9"]).contains("closed"));
+    assert_eq!(p.there("home", 9)["state"], "CLOSED");
     // A subtask is started like any task, but the board stays the person's.
     p.ok(&["start", "shop#14"]);
     assert_eq!(p.there("shop", 14)["card"], false);
@@ -286,8 +373,9 @@ fn setup_skill_and_uninstall_leave_only_what_is_the_persons() {
     p.ok(&["skill"]);
     assert!(p.at(".claude/skills/work-tasks/SKILL.md").is_file() && p.at(".agents/skills/work-tasks/gh.md").is_file());
     fs::write(p.at("config/mine.txt"), "x").unwrap();
+    fs::write(p.at(".agents/skills/work-tasks/mine.md"), "x").unwrap();
     p.ok(&["uninstall"]);
-    assert!(!p.at(".claude/skills/work-tasks").exists() && !p.at("config/tasks.json").exists() && p.at("config/mine.txt").exists());
+    assert!(!p.at(".claude/skills/work-tasks").exists() && !p.at("config/tasks.json").exists() && !p.at("cache").exists() && p.at("config/mine.txt").exists() && p.at(".agents/skills/work-tasks/mine.md").exists());
 }
 #[test]
 fn a_foreign_skill_stays() {

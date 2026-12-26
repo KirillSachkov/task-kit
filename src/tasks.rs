@@ -76,6 +76,7 @@ impl Snapshot {
     pub fn fetch(s: &Settings) -> Result<Snapshot> {
         let from = system::now();
         let mut k = Snapshot::fetch_only(s, false)?;
+        let _held = system::hold(&system::cache_dir())?;
         if let Some(was) = Snapshot::kept(s) {
             for (url, at) in was.touched.iter().filter(|x| *x.1 >= from) {
                 k.touched.insert(url.clone(), *at);
@@ -101,10 +102,11 @@ impl Snapshot {
         let mut k = Snapshot { version: env!("CARGO_PKG_VERSION").into(), at: system::now(), me, columns: columns(s, &board), board, asked: repos.iter().map(|r| (*r).to_owned()).collect(), ..Default::default() };
         // A card that lies in the archive of the board is not on it; a draft is no issue yet.
         for c in cards.iter().filter(|c| c["isArchived"] != true) { if let Some(mut t) = Task::of(&c["content"]) { t.stands(c); k.tasks.push(t); } }
-        for (repo, r) in repos.iter().zip(found) {
+        for (i, (repo, r)) in repos.iter().zip(found).enumerate() {
             match r {
                 Ok(r) => {
-                    if r.public { k.public.push((*repo).to_owned()); }
+                    if r.name != *repo { Settings::renamed(repo, &r.name)?; k.asked[i].clone_from(&r.name); }
+                    if r.public { k.public.push(r.name.clone()); }
                     for t in r.issues.iter().filter_map(Task::of) { if !k.tasks.iter().any(|x| x.url == t.url) { k.tasks.push(t); } }
                 }
                 Err(e) => k.failed.push(((*repo).to_owned(), format!("{e:#}"))),
@@ -118,6 +120,7 @@ impl Snapshot {
     pub fn task(&self, url: &str) -> Option<&Task> { self.tasks.iter().find(|t| t.url == url) }
     /// A change goes into what is kept now: while GitHub was answering, another agent may have written there too.
     fn learn(&mut self, t: &Task, gone: Option<&str>) -> Result<()> {
+        let _held = system::hold(&system::cache_dir())?;
         if let Some(now) = Snapshot::raw().filter(|n| n.board.id == self.board.id) { (self.at, self.tasks, self.touched) = (now.at, now.tasks, now.touched); }
         if let Some(url) = gone { self.tasks.retain(|x| x.url != url); self.touched.insert(url.to_owned(), system::now()); }
         self.touched.insert(t.url.clone(), system::now());
@@ -139,7 +142,6 @@ fn columns(s: &Settings, b: &Board) -> Columns {
     let said = s.board.as_ref().map(|b| b.columns.clone()).unwrap_or_default();
     let mut c = Columns::guess(&names);
     for r in crate::settings::ROLES { if let Some(n) = said.get(r) && names.iter().any(|x| x == n) {
-        for other in crate::settings::ROLES { if other != r && c.get(other) == Some(n) { c.forget(other); } }
         let _ = c.set(r, n);
     } }
     c
@@ -162,21 +164,32 @@ pub fn url(repo: &str, n: u64) -> String { format!("https://github.com/{repo}/is
 /// The board as it is known, asked for when it isn't.
 pub fn known(s: &Settings) -> Result<Snapshot> { match Snapshot::kept(s) { Some(k) => Ok(k), None => Snapshot::fetch(s) } }
 
-/// The task as it is on GitHub now: what is kept may be old, and a change must not rest on it.
-fn fresh(k: &Snapshot, repo: &str, n: u64) -> Result<Task> {
+/// The task as it is on GitHub now, and whether everybody can read it: what is kept may be old, and neither a change nor an agent must rest on it.
+pub fn fresh(k: &Snapshot, repo: &str, n: u64) -> Result<(Task, bool)> {
     let v = github::issue(repo, n, Some(&k.board.id))?;
     let mut t = Task::of(&v).context("GitHub")?;
     t.stands(&v["card"]);
-    Ok(t)
+    if t.repo != repo { Settings::renamed(repo, &t.repo)?; }
+    Ok((t, v["public"] == true))
+}
+/// Words under a task. Where everybody reads them, they need the same plain yes as a new task, and before anything is changed.
+pub struct Note<'a> { pub text: Option<&'a str>, pub public: bool }
+impl Note<'_> {
+    fn allowed(&self, repo: &str, open: bool) -> Result<Option<&str>> {
+        let text = self.text.filter(|s| !s.trim().is_empty());
+        if text.is_some() && open && !self.public { bail!(l!("Everybody can read {repo}. When the words hold nothing private, repeat with --public", "{repo} открыт для всех. Если в словах нет личного, повтори с --public")) }
+        Ok(text)
+    }
 }
 /// Puts a task into a column, onto the board when it isn't there; a closed one is opened again.
-pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: Option<&str>) -> Result<Task> {
+pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: &Note) -> Result<Task> {
     let name = k.column(to)?;
     if k.columns.role(&name) == Some("done") { bail!(l!("A task gets to “{name}” when it is closed: task-kit done {repo}#{n}", "В «{name}» задача попадает, когда её закрывают: task-kit done {repo}#{n}")) }
-    let mut t = fresh(k, repo, n)?;
+    let (mut t, open) = fresh(k, repo, n)?;
+    let note = note.allowed(&t.repo, open)?;
     if !t.open { github::reopen(&t.id)?; t.open = true; }
     place(k, &mut t, &name)?;
-    if let Some(text) = note.filter(|s| !s.trim().is_empty()) { github::comment(&t.id, text)?; t.comments += 1; }
+    if let Some(text) = note { github::comment(&t.id, text)?; t.comments += 1; }
     k.learn(&t, None)?;
     Ok(t)
 }
@@ -188,9 +201,9 @@ fn place(k: &Snapshot, t: &mut Task, name: &str) -> Result<()> {
     Ok(())
 }
 /// Closes a task, with the result or the reason. What is still open under it is named, not touched.
-pub fn done(k: &mut Snapshot, repo: &str, n: u64, note: Option<&str>, dropped: bool) -> Result<Task> {
-    let mut t = fresh(k, repo, n)?;
-    if let Some(text) = note.filter(|s| !s.trim().is_empty()) { github::comment(&t.id, text)?; t.comments += 1; }
+pub fn done(k: &mut Snapshot, repo: &str, n: u64, note: &Note, dropped: bool) -> Result<Task> {
+    let (mut t, open) = fresh(k, repo, n)?;
+    if let Some(text) = note.allowed(&t.repo, open)? { github::comment(&t.id, text)?; t.comments += 1; }
     // A closed one may still turn out not to have been needed.
     if t.open || dropped { github::close(&t.id, dropped)?; t.open = false; }
     // The board moves it by a rule of its own; one that has lost the rule would keep it where it was.
@@ -199,9 +212,9 @@ pub fn done(k: &mut Snapshot, repo: &str, n: u64, note: Option<&str>, dropped: b
     Ok(t)
 }
 /// Words of the person under the task: it stays where it is.
-pub fn comment(k: &mut Snapshot, repo: &str, n: u64, text: &str) -> Result<Task> {
-    let mut t = fresh(k, repo, n)?;
-    if text.trim().is_empty() { bail!(l!("The comment is empty", "Комментарий пустой")) }
+pub fn comment(k: &mut Snapshot, repo: &str, n: u64, note: &Note) -> Result<Task> {
+    let (mut t, open) = fresh(k, repo, n)?;
+    let Some(text) = note.allowed(&t.repo, open)? else { bail!(l!("The comment is empty", "Комментарий пустой")) };
     github::comment(&t.id, text)?;
     t.comments += 1;
     k.learn(&t, None)?;
@@ -209,7 +222,7 @@ pub fn comment(k: &mut Snapshot, repo: &str, n: u64, text: &str) -> Result<Task>
 }
 /// Takes the card away; the issue stays.
 pub fn off(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
-    let mut t = fresh(k, repo, n)?;
+    let (mut t, _) = fresh(k, repo, n)?;
     if let Some(c) = &t.card { github::off(&k.board.id, c)?; }
     (t.card, t.column) = (None, None);
     k.learn(&t, None)?;
@@ -231,7 +244,7 @@ pub fn add(k: &mut Snapshot, s: &Settings, project: &str, title: &str, body: &st
 /// The task moves to another project and keeps its column.
 pub fn transfer(k: &mut Snapshot, s: &Settings, repo: &str, n: u64, project: &str, public: bool) -> Result<Task> {
     let p = s.project(project)?;
-    let was = fresh(k, repo, n)?;
+    let (was, _) = fresh(k, repo, n)?;
     if was.repo.eq_ignore_ascii_case(&p.repo) { return Ok(was) }
     let (id, open) = github::repo(&p.repo)?;
     if open && !public { let r = &p.repo; bail!(l!("Everybody can read {r}, the comments too. When there is nothing private, repeat with --public", "{r} открыт для всех, комментарии тоже станут видны. Если там нет личного, повтори с --public")) }

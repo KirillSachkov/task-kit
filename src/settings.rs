@@ -22,9 +22,11 @@ pub struct Settings {
     /// A document for agents beside this file: what is a task here and where it goes.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub rules: Option<String>,
     #[serde(default)] pub projects: Vec<Project>,
+    /// Lines of the person's own stay in the file.
+    #[serde(flatten)] pub more: serde_json::Map<String, serde_json::Value>,
 }
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
-pub struct Board { pub url: String, #[serde(default)] pub columns: Columns }
+pub struct Board { pub url: String, #[serde(default)] pub columns: Columns, #[serde(flatten)] pub more: serde_json::Map<String, serde_json::Value> }
 /// The columns by what they mean; a board may call them anything.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 pub struct Columns {
@@ -44,6 +46,7 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub what: Option<String>,
     /// The board of the project itself, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub board: Option<String>,
+    #[serde(flatten)] pub more: serde_json::Map<String, serde_json::Value>,
 }
 impl Project {
     pub fn folder(&self) -> Option<PathBuf> { self.path.as_deref().and_then(|p| whole(p).ok()).filter(|p| p.is_dir()) }
@@ -57,8 +60,10 @@ impl Columns {
     pub fn get(&self, role: &str) -> Option<&str> {
         match role { "later" => &self.later, "next" => &self.next, "doing" => &self.doing, "waiting" => &self.waiting, "done" => &self.done, _ => return None }.as_deref()
     }
+    /// A column means one thing: the last word on it counts.
     pub fn set(&mut self, role: &str, name: &str) -> Result<()> {
         *self.slot(role).with_context(|| { let all = ROLES.join(", "); l!("A column means one of: {all}", "Колонка означает одно из: {all}") })? = Some(name.to_owned());
+        for other in ROLES { if other != role && self.get(other) == Some(name) { self.forget(other); } }
         Ok(())
     }
     pub fn forget(&mut self, role: &str) { if let Some(s) = self.slot(role) { *s = None; } }
@@ -107,7 +112,14 @@ pub fn file() -> Result<PathBuf> {
 pub fn take(word: &str) -> Result<PathBuf> {
     let at = match word.strip_prefix("~/") { Some(r) => system::home().join(r), None => std::path::absolute(word)? };
     let at = if at.is_dir() { at.join("tasks.json") } else { at };
-    if at.exists() { read::<Settings>(&at)?; } else { save(&at, &Settings::read()?)?; }
+    if at.exists() {
+        let (v, name) = (read::<serde_json::Value>(&at)?, short(&at));
+        if v.get("board").is_none() && v.get("projects").is_none() { bail!(l!("{name} is a file of another program. Name one of your own: task-kit use <folder>/my-tasks.json", "{name} – файл другой программы. Назови свой: task-kit use <папка>/my-tasks.json")) }
+        read::<Settings>(&at)?;
+    } else {
+        // The file named before may be gone: that is why another is named.
+        save(&at, &if file()?.exists() { Settings::read()? } else { Settings::default() })?;
+    }
     let at = whole(&at.to_string_lossy())?;
     let mut l = Local::read()?;
     l.file = Some(short(&at));
@@ -122,7 +134,18 @@ impl Settings {
         if Local::read()?.file.is_some() && !at.exists() { let at = short(&at); bail!(l!("The file with the board and the projects is gone: {at}", "Файла с доской и проектами больше нет: {at}")) }
         read(&at)
     }
-    pub fn save(&self) -> Result<()> { save(&file()?, self) }
+    /// Changes the file as it is at this moment: another agent may have written there since it was read.
+    pub fn change<T>(what: impl FnOnce(&mut Settings) -> Result<T>) -> Result<T> {
+        let _held = system::hold(&system::config_dir())?;
+        let mut s = Settings::read()?;
+        let out = what(&mut s)?;
+        save(&file()?, &s)?;
+        Ok(out)
+    }
+    /// GitHub leads an old name to the new one, but its answers hold only the new one.
+    pub fn renamed(was: &str, now: &str) -> Result<()> {
+        Settings::change(|s| { if !s.projects.iter().any(|p| p.repo == now) { for p in s.projects.iter_mut().filter(|p| p.repo == was) { p.repo = now.to_owned(); } } Ok(()) })
+    }
     pub fn rules(&self) -> Result<Option<PathBuf>> {
         Ok(self.rules.as_ref().and_then(|r| file().ok()?.parent().map(|d| d.join(r))).filter(|p| p.is_file()))
     }

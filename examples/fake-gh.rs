@@ -17,6 +17,8 @@ fn issue(v: &Value, all: &[Value]) -> Value {
     })
 }
 fn card(v: &Value) -> Value { json!({ "id": format!("card-{}", v["id"].as_str().unwrap()), "isArchived": false, "project": { "id": "board" }, "fieldValueByName": if v["column"].is_null() { Value::Null } else { json!({ "name": v["column"] }) } }) }
+/// A repository by its name in any case, or by the one it had before.
+fn repo<'a>(s: &'a Value, name: &str) -> Option<&'a Value> { s["repos"].as_array().unwrap().iter().find(|r| [&r["name"], &r["was"]].iter().any(|n| n.as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))) }
 fn done(v: Value) { println!("{}", json!({ "data": v })) }
 fn fail(why: &str) -> ! { println!("{}", json!({ "data": null, "errors": [{ "message": why }] })); eprintln!("gh: {why}"); std::process::exit(1) }
 
@@ -54,8 +56,8 @@ fn main() {
                 let i = data.as_object().unwrap().len();
                 let (owner, rest) = part.split_once("\",name:\"").unwrap();
                 let repo = format!("{owner}/{}", rest.split_once('"').unwrap().0);
-                match s["repos"].as_array().unwrap().iter().find(|r| r["name"] == repo.as_str()) {
-                    Some(r) => data[format!("r{i}")] = json!({ "visibility": if r["public"] == true { "PUBLIC" } else { "PRIVATE" }, "issues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": all.iter().filter(|x| x["repo"] == repo.as_str() && (closed || x["state"] == "OPEN")).map(|x| issue(x, &all)).collect::<Vec<_>>() } }),
+                match crate::repo(&s, &repo) {
+                    Some(r) => data[format!("r{i}")] = json!({ "nameWithOwner": r["name"], "visibility": if r["public"] == true { "PUBLIC" } else { "PRIVATE" }, "issues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": all.iter().filter(|x| x["repo"] == r["name"] && (closed || x["state"] == "OPEN")).map(|x| issue(x, &all)).collect::<Vec<_>>() } }),
                     None => { data[format!("r{i}")] = Value::Null; errors.push(json!({ "path": [format!("r{i}")], "message": format!("Could not resolve to a Repository with the name '{repo}'.") })); }
                 }
             }
@@ -64,19 +66,20 @@ fn main() {
         }
         "Issue" => {
             let repo = format!("{}/{}", v["owner"].as_str().unwrap(), v["name"].as_str().unwrap());
-            let Some(x) = all.iter().find(|x| x["repo"] == repo.as_str() && x["number"] == v["number"]) else { fail("Could not resolve to an Issue") };
+            let there = crate::repo(&s, &repo);
+            let Some(x) = all.iter().find(|x| there.is_some_and(|r| x["repo"] == r["name"]) && x["number"] == v["number"]) else { fail("Could not resolve to an Issue") };
             let mut i = issue(x, &all);
             i["body"] = x["body"].clone();
             i["subIssues"] = json!({ "nodes": all.iter().filter(|k| k["parent"] == x["url"]).map(|k| issue(k, &all)).collect::<Vec<_>>() });
             let said: Vec<Value> = x["comments"].as_array().into_iter().flatten().map(|c| json!({ "author": { "login": c[0] }, "authorAssociation": if c[0] == "ann" { "OWNER" } else { "NONE" }, "createdAt": c[1], "body": c[2], "url": x["url"] })).collect();
             i["said"] = json!({ "totalCount": said.len(), "nodes": said });
             i["projectItems"] = json!({ "nodes": if x["card"] == true { vec![card(x)] } else { vec![] } });
-            let public = s["repos"].as_array().unwrap().iter().any(|r| r["name"] == repo.as_str() && r["public"] == true);
+            let public = there.is_some_and(|r| r["public"] == true);
             return done(json!({ "repository": { "visibility": if public { "PUBLIC" } else { "PRIVATE" }, "issue": i } }))
         }
         "Repo" => {
             let repo = format!("{}/{}", v["owner"].as_str().unwrap(), v["name"].as_str().unwrap());
-            let Some(r) = s["repos"].as_array().unwrap().iter().find(|r| r["name"] == repo.as_str()) else { fail(&format!("Could not resolve to a Repository with the name '{repo}'.")) };
+            let Some(r) = crate::repo(&s, &repo) else { fail(&format!("Could not resolve to a Repository with the name '{repo}'.")) };
             return done(json!({ "repository": { "id": r["name"], "visibility": if r["public"] == true { "PUBLIC" } else { "PRIVATE" }, "hasIssuesEnabled": true } }))
         }
         "Create" => {

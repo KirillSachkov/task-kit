@@ -35,7 +35,7 @@ pub fn setup() -> Result<()> {
     if !out.success() { bail!("task-kit refresh") }
     let on_path = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| Some(d.as_path()) == to.parent()));
     if !on_path { let dir = system::short(to.parent().unwrap_or(&to)); println!("{}", l!("Add {dir} to PATH to call it by name", "Добавь {dir} в PATH, чтобы звать её по имени")); }
-    if Settings::read()?.board.is_none() { println!("{}", l!("Next: task-kit board new, or task-kit board <address> for one you have", "Дальше: task-kit board new или task-kit board <адрес>, если доска уже есть")); }
+    if Settings::read().is_ok_and(|s| s.board.is_none()) { println!("{}", l!("Next: task-kit board new, or task-kit board <address> for one you have", "Дальше: task-kit board new или task-kit board <адрес>, если доска уже есть")); }
     Ok(())
 }
 pub fn refresh() -> Result<()> {
@@ -79,7 +79,11 @@ pub fn skill_put() -> Result<()> {
 }
 pub fn skill_take() -> Result<()> {
     if !matches!(skill_state()?, Skill::On | Skill::Old) { return Ok(()) }
-    for d in folders() { let at = d.join(NAME); if at.is_dir() { fs::remove_dir_all(at)?; } }
+    for d in folders() { let at = d.join(NAME); if at.is_dir() {
+        // What the person has put beside stays.
+        for (n, _) in SKILL { let _ = fs::remove_file(at.join(n)); }
+        let _ = fs::remove_dir(at);
+    } }
     let mut b = Local::read()?;
     b.skill = None;
     b.save()
@@ -100,7 +104,7 @@ pub fn uninstall() -> Result<()> {
     crate::herdr::take()?;
     skill_take()?;
     // Only files of our own: both folders may be named by the person.
-    let ours = |n: &str| ["config.json", "tasks.json", "threads.json", "server.json"].contains(&n);
+    let ours = |n: &str| ["config.json", "tasks.json", "threads.json", "server.json", ".lock"].contains(&n);
     for d in [system::config_dir(), system::cache_dir()] {
         for e in fs::read_dir(&d).into_iter().flatten().flatten() { if ours(&e.file_name().to_string_lossy()) { fs::remove_file(e.path())?; } }
         let _ = fs::remove_dir(&d);

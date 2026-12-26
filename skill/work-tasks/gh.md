@@ -6,6 +6,7 @@ The same steps with `gh`. The board's address and the list of projects are in th
 | --- | --- |
 | The board | `gh project item-list NUMBER --owner OWNER --limit 500 --format json` |
 | Open Issues of a project | `gh issue list -R REPO --limit 200 --json number,title,url,parent,labels` |
+| A task with its comments | `gh issue view ISSUE --json title,body,author,comments`; `--comments` alone leaves the text out |
 | Who can read it | `gh repo view REPO --json visibility`: into a `PUBLIC` one goes only what everybody may read |
 | A new task | `gh issue create -R REPO --title "…" --body "…"` |
 | Its card | `gh project item-add NUMBER --owner OWNER --url ISSUE --format json` prints the card, also when it was there already |
