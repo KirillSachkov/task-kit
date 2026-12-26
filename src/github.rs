@@ -20,7 +20,7 @@ pub fn ask(name: &str, query: &str, values: Value) -> Result<(Value, Vec<Value>)
     loop {
         let (v, said) = send(&program, &body)?;
         let low = said.to_lowercase();
-        if again && v.is_null() && ["error connecting", "no such host", "dial tcp", "connection refused", "network is unreachable"].iter().any(|w| low.contains(w)) { again = false; std::thread::sleep(std::time::Duration::from_millis(800)); continue }
+        if again && v.is_null() && ["error connecting", "no such host", "dial tcp", "connection refused", "network is unreachable", "tls handshake timeout"].iter().any(|w| low.contains(w)) { again = false; std::thread::sleep(std::time::Duration::from_millis(800)); continue }
         return told(v, said)
     }
 }

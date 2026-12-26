@@ -37,13 +37,12 @@ jobs:
       - name: Install and uninstall
         if: runner.os == 'Linux'
         run: |
-          cargo build --release --locked
+          cargo build --release --locked --bins --examples
           sh .github/pack.sh linux-x64 target/release/task-kit "$RUNNER_TEMP/r/latest/download"
           (cd "$RUNNER_TEMP/r" && python3 -m http.server 8123 >/dev/null 2>&1 &) ; sleep 1
           export HOME="$RUNNER_TEMP/home" TASK_KIT_RELEASES=http://127.0.0.1:8123; mkdir -p "$HOME/shop"; cd "$HOME"
           sh < "$GITHUB_WORKSPACE/install.sh"
           export PATH="$HOME/.local/bin:$PATH" TASK_KIT_GH="$GITHUB_WORKSPACE/target/release/examples/fake-gh" FAKE_GH="$HOME/github.json"
-          (cd "$GITHUB_WORKSPACE" && cargo build --release --locked --examples)
           git -C shop init -q; git -C shop remote add origin git@github.com:ann/shop.git
           node "$GITHUB_WORKSPACE/tests/seed.mjs" github.json && task-kit board https://github.com/users/ann/projects/1 && task-kit project shop && task-kit check && task-kit list delivery
           task-kit uninstall; test ! -e "$HOME/.local/bin/task-kit"; test -d shop/.git
