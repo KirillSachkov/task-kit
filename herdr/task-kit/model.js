@@ -83,8 +83,17 @@ export function board(m, project = null, words = '') {
 }
 // The same columns as a row of counts to choose from.
 export const tiles = (m, project = null) => ordered(m, project).map(({ id, name, role, color, tasks }) => ({ id, name, role, color, n: tasks.length }));
-// How many cards each project has on the board: only those are worth a filter.
-export const filters = m => m.projects.map(p => ({ name: p.name, n: m.tasks.filter(t => t.card && t.open && t.project === p.name).length })).filter(p => p.n);
+// Ideas, the newest first. Null: this board has no column for them.
+export function ideas(m, project = null) {
+  const c = m.columns.find(c => c.role === 'idea');
+  return c ? c.tasks.filter(t => t.open && (!project || t.project === project)) : null;
+}
+// How many cards each project has on the board: only those are worth a filter. `of`: true counts ideas alone, false all but them.
+export function filters(m, of = null) {
+  const idea = m.columns.find(c => c.role === 'idea')?.name;
+  const mine = t => t.card && t.open && (of === null || idea === undefined || (t.column === idea) === of);
+  return m.projects.map(p => ({ name: p.name, n: m.tasks.filter(t => mine(t) && t.project === p.name).length })).filter(p => p.n);
+}
 // Tasks with what is under them, when that is unfolded: [{ task, depth, kids, open }]. { made } in place of `kids`: so many are done and lie in the task itself.
 export function nested(m, tasks, open) {
   const out = [];

@@ -4,7 +4,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState, ScrollHandle, Scrollbar } from 'gpui-base';
 import { checking, layout, nextCommand, run, theme, window } from 'herdr';
 import { Detail } from './detail.js';
-import { ago, filters, issues, nested, search, sections, tiles, tint } from './model.js';
+import { ago, filters, ideas, issues, nested, search, sections, tiles, tint } from './model.js';
 import { bones, button, dot, empty, FONT, icon, iconButton, labels, live, menu, pill, plain, pressed, progress, rule, spinner, status, still, tab } from './parts.js';
 import { browse, dark, keepFresh, look, SELF, showBoard, store, sync, tell, watch } from './store.js';
 import { agoText, L } from './words.js';
@@ -23,8 +23,7 @@ export class Panel {
     // repo: the one whose issues are on screen, null follows the thread. closed: sections folded away. open: tasks whose subtasks are shown.
     Object.assign(this, { tab: 'mine', only: null, picking: false, state: null, repo: null, choosing: false, limit: PAGE });
     this.open = new Set();
-    // Ideas wait for no one: their number is seen, a press shows them.
-    this.closed = new Set(['idea']);
+    this.closed = new Set();
     this.words = InputState.new({ placeholder: L('Search the tasks', 'Поиск по задачам') });
     this.words.on('change', (_e, cx) => {
       this.top();
@@ -60,7 +59,7 @@ export class Panel {
       if (this.detail.url) this.detail.back();
       else if (this.choosing) this.choosing = false;
       else if (this.words.value()) this.words.set_value('');
-      else if (this.tab === 'mine' && this.picking) this.picking = false;
+      else if (this.tab !== 'project' && this.picking) this.picking = false;
       else if (this.tab === 'mine' && this.state !== null) this.state = null;
       else return;
       cx.stop_propagation();
@@ -68,7 +67,7 @@ export class Panel {
     });
     if (m && this.detail.url) return el.child(this.detail.draw(t));
     return el.child(this.head(t, m)).children(m ? [this.field(t), this.words.value().trim() ? div().h(1).flex_none().bg(t.border) : this.tabs(t, m)] : [])
-      .children(m && this.tab === 'mine' && !this.words.value().trim() ? [this.filter(t, m)] : [])
+      .children(m && this.tab !== 'project' && !this.words.value().trim() ? [this.filter(t, m)] : [])
       .children(store.error && m ? [this.trouble(t, store.error)] : []).child(this.body(t, m));
   }
   trouble(t, text) {
@@ -99,11 +98,15 @@ export class Panel {
       this.top();
     };
     const repo = this.where(m);
+    // Ideas wait for no one, so they stand apart from what is to do.
+    const kept = ideas(m, this.only);
+    if (!kept && this.tab === 'ideas') this.tab = 'mine';
     const name = m.projects.find(p => p.repo.toLowerCase() === repo?.toLowerCase())?.name ?? repo?.split('/')[1];
     return h_flex().h(37).flex_none().px(16).gap(16).items_end().border_b(1).border_color(t.border)
       .child(tab(t, 'tk-mine', L('Board', 'Доска'), this.tab === 'mine', go('mine')))
+      .children(kept ? [tab(t, 'tk-ideas', L('Ideas', 'Идеи'), this.tab === 'ideas', go('ideas')).child(div().text_size(12).text_color(t.dim).child(String(kept.length)))] : [])
       .children(repo ? [tab(t, 'tk-project', name, this.tab === 'project', go('project')).child(icon('chevron-down', 12, t.dim))] : [])
-      .child(div().flex_1()).children(this.tab === 'mine' && filters(m).length > 1 ? [this.narrow(t)] : []);
+      .child(div().flex_1()).children(this.tab !== 'project' && filters(m, this.tab === 'ideas').length > 1 ? [this.narrow(t)] : []);
   }
   // The project the board is narrowed to, and the way to another.
   narrow(t) {
@@ -113,10 +116,11 @@ export class Panel {
   }
   // Every column with its count, to see at a glance and to choose from.
   filter(t, m) {
-    const known = filters(m);
+    const apart = this.tab === 'ideas';
+    const known = filters(m, apart);
     if (this.only && !known.some(p => p.name === this.only)) this.only = null;
-    const all = tiles(m, this.only);
-    if (this.state !== null && !all.some(c => c.id === this.state)) this.state = null;
+    const all = apart ? [] : tiles(m, this.only).filter(c => c.role !== 'idea');
+    if (!apart && this.state !== null && !all.some(c => c.id === this.state)) this.state = null;
     const only = name => () => {
       Object.assign(this, { only: name, picking: false });
       this.top();
@@ -125,21 +129,23 @@ export class Panel {
       this.state = this.state === id ? null : id;
       this.top();
     };
+    if (apart && !this.picking) return div().h(6).flex_none();
     return v_flex().flex_none().w_full().pt(10).pb(8).gap(8)
       .children(this.picking ? [h_flex().w_full().flex_wrap().px(12).gap(6).child(pill(t, 'tk-f', L('All', 'Все'), !this.only, only(null))).children(known.map(p => pill(t, `tk-f-${p.name}`, p.name, this.only === p.name, only(p.name), { side: p.n })))] : [])
-      .child(h_flex().w_full().px(12).gap(5).children(all.map(c => {
+      .children(apart ? [] : [h_flex().w_full().px(12).gap(5).children(all.map(c => {
         const [on, color, name] = [this.state === c.id, tint(c.color, dark()), c.name ?? L('No column', 'Без колонки')];
         return still(v_flex().id(`tk-t-${c.id}`).flex_1().min_w(0).h(48).px(7).gap(2).justify_center().rounded(9).border_1().cursor_pointer()).tooltip(name).accessibility_label(`${name}, ${c.n}`)
           .border_color(on ? color : t.border).when(on, x => x.bg(t.selected)).hover(s => s.bg(t.hover)).active(s => s.opacity(0.7)).on_click(pressed(go(c.id)))
           .child(h_flex().gap(5).items_center().child(c.role ? icon(c.role, 13, color) : dot(color, 8)).child(div().text_size(14).font_semibold().text_color(c.n ? t.foreground : t.dim).child(String(c.n))))
           .child(div().w_full().truncate().text_size(11).text_color(on ? t.foreground : t.muted).child(name));
-      })));
+      }))]);
   }
   body(t, m) {
     let items;
     if (!m) items = this.start(t);
     else if (this.words.value().trim()) items = this.found(t, m);
     else if (this.tab === 'mine') items = this.mine(t, m);
+    else if (this.tab === 'ideas') items = this.ideas(t, m);
     else items = this.choosing ? this.projects(t, m) : this.project(t, m);
     return div().flex_1().min_h(0).relative()
       .child(v_flex().id(`tk-body-${this.tab}`).absolute().inset_0().overflow_y_scroll().track_scroll(this.list).pt(4).pb(16).children(items.map(x => div().w_full().flex_none().child(x))))
@@ -193,7 +199,7 @@ export class Panel {
   mine(t, m) {
     const out = [];
     const one = this.state !== null;
-    for (const c of sections(m, this.only, this.state)) {
+    for (const c of sections(m, this.only, this.state).filter(c => c.role !== 'idea')) {
       const { id } = c;
       const folded = !one && this.closed.has(id);
       const color = tint(c.color, dark());
@@ -207,6 +213,10 @@ export class Panel {
     if (!m.tasks.some(x => x.card) && !one) out.push(empty(t, L('The board is empty. Tell an agent what has to be done, and it records the task.', 'На доске пусто. Скажи агенту, что нужно сделать, и он запишет задачу.')));
     for (const [repo, why] of m.failed) out.push(empty(t, L(`${repo} did not answer: ${why}`, `${repo} не отвечает: ${why}`)));
     return out;
+  }
+  ideas(t, m) {
+    const list = ideas(m, this.only);
+    return list.length ? this.rows(t, nested(m, list, this.open)) : [empty(t, L('No ideas yet. Say “write down an idea” in any chat, and it stands here.', 'Идей пока нет. Скажи в любом чате «запиши идею», и она встанет сюда.'))];
   }
   projects(t, m) {
     const go = repo => () => {

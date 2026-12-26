@@ -1,7 +1,7 @@
 // What the tab and the page in the browser share: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { again, ago, board, changed, choices, decided, doing, effect, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
+import { again, ago, board, changed, choices, decided, doing, effect, filters, ideas, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
 
 const task = (repo, number, title, more = {}) => ({ id: `${repo}${number}`, url: `https://github.com/ann/${repo}/issues/${number}`, repo: `ann/${repo}`, number, title, open: true, status: null, labels: [], parent: null, card: null, column: null, updated: `2026-12-${10 + number}T00:00:00Z`, ...more });
 const look = {
@@ -17,6 +17,13 @@ test('columns come as the person needs them', () => {
   assert.deepEqual(sections(m).map(c => [c.name, c.tasks.length]), [['Waiting', 0], ['In progress', 1], [null, 1]]);
   assert.deepEqual(sections(m, 'shop').map(c => c.name), ['Waiting', 'In progress']);
   assert.deepEqual(filters(m), [{ name: 'shop', n: 1 }]);
+});
+test('ideas stand apart, and are counted apart', () => {
+  const m = model({ ...look, tasks: [...look.tasks, task('site', 7, 'An older idea', { card: 'e', column: 'Ideas', created: '2026-12-01T00:00:00Z' }), task('shop', 8, 'A newer idea', { card: 'f', column: 'Ideas', created: '2026-12-02T00:00:00Z' })] });
+  assert.deepEqual(ideas(m).map(t => t.number), [8, 7]);
+  assert.deepEqual(ideas(m, 'site').map(t => t.number), [7]);
+  assert.deepEqual([filters(m, true), filters(m, false)], [[{ name: 'shop', n: 1 }, { name: 'site', n: 1 }], [{ name: 'shop', n: 1 }]]);
+  assert.equal(ideas(model({ ...look, board: { columns: look.board.columns.slice(1) }, tasks: [] })), null);
 });
 test('one column can be chosen, and only then what is closed is shown', () => {
   const m = model(look);

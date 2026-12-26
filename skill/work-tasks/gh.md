@@ -12,6 +12,7 @@ The same steps with `gh`. The board's address and the list of projects stand in 
 | Its card | `gh project item-add NUMBER --owner OWNER --url ISSUE --format json` prints the card, also when it was there already |
 | The column | `gh project item-edit --id CARD --project-id BOARD --field-id FIELD --single-select-option-id OPTION` |
 | The ids for it | `gh project view NUMBER --owner OWNER --format json` and `gh project field-list NUMBER --owner OWNER --format json`, the field `Status` |
+| A subtask | `gh issue create`, then under its task: `gh api graphql -f query='mutation{addSubIssue(input:{issueId:"ID OF THE TASK",subIssueUrl:"SUBTASK"}){clientMutationId}}'`; the id prints `gh issue view ISSUE --json id` |
 | A comment, the end | `gh issue comment ISSUE --body "…"`, `gh issue close ISSUE --comment "…"`, with `--reason "not planned"` when it was dropped |
 
 The columns mean, in this order: idea, to do, doing, waiting for the person, done. A closed Issue goes to the last one by itself.
@@ -47,7 +48,7 @@ Once, with the person's yes to the plan.
 
    | Project | What is a task here | How it is done | Who sees it |
    | --- | --- | --- | --- |
-   | home | A personal matter, work on several projects | Without subtasks | Only me |
+   | home | A personal matter, work on several projects | Personal: without subtasks. Shared: subtasks in those projects | Only me |
    | shop | A change of the shop | A large one in subtasks | Everybody: no money, no names |
    ```
 6. **The way to it.** One line in the person's general instructions, with their yes: “My tasks and ideas: skill `work-tasks`, the map is PATH/tasks.md. Record one only when I ask; propose what you have noticed at the end of the answer.” Without it the next chat does not find the board.

@@ -28,4 +28,4 @@ Open Issues from before are not put on the board by themselves. Print them with 
 
 - The tab in Herdr: `task-kit herdr`, away with `off`. The language: `task-kit lang ru`. The newest version: `task-kit upgrade`.
 - A project off the list: `task-kit project drop <name>`. Its repository and tasks stay.
-- `task-kit uninstall` takes away the program, its settings, the tab and the skill it has put. The board and the tasks stay on GitHub.
+- `task-kit uninstall` takes away the program, its settings and the skill it has put. The board and the tasks stay on GitHub.
