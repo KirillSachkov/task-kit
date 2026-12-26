@@ -1,6 +1,6 @@
 // What the tab knows. Module code runs once, so this is one copy; `turned` draws the tab anew.
 import { exec, home, openOverlay, run, setShared, shared, theme } from 'herdr';
-import { model } from './model.js';
+import { changed, effect, model } from './model.js';
 import place from './place.js';
 import { L } from './words.js';
 
@@ -8,7 +8,8 @@ export const SELF = 'task-kit';
 const TURN = 'task-kit.turn';
 
 // m: the tasks as model() makes them. look: the last answer when there is no board or nothing has been read yet. threads: address → thread.
-export const store = { m: null, look: null, error: null, busy: false, asked: 0, synced: 0, threads: {}, here: null };
+// pending: address → what a press has made of the task while GitHub does not know it yet. changes: how many have come through. deleted: addresses that lead nowhere now.
+export const store = { pending: new Map(), changes: 0, deleted: new Set(), m: null, look: null, error: null, busy: false, asked: 0, synced: 0, threads: {}, here: null };
 let turn = 0;
 export const turned = () => setShared(TURN, ++turn);
 export const watch = () => shared(TURN);
@@ -34,8 +35,37 @@ export async function ask(question, data = {}, timeout = 60000) {
 export function take(a) {
   if (a.same) return;
   store.look = a;
-  store.m = a.tasks ? model(a) : null;
+  draw();
+}
+function draw() {
+  store.m = store.look.tasks ? model(changed(store.look, store.pending)) : null;
   turned();
+}
+// A task that may be known from its own answer only, as it is after the last press.
+export const now = t => ({ ...t, ...store.pending.get(t.url) });
+// The person has changed a task by hand. It is shown at once and taken back when GitHub refuses; one after another, so the last press wins.
+// The menu and the board over the window end with their overlay, and what they wait for ends with them: so the tab does it (keepFresh).
+const line = [];
+export function change(task, question, data = {}) {
+  const { url } = task;
+  const patch = effect(task, store.m, question, data);
+  store.pending.set(url, patch);
+  draw();
+  const mine = () => store.pending.get(url) === patch && store.pending.delete(url);
+  line.push(async () => {
+    try {
+      const a = await ask(question, { url, ...data });
+      mine();
+      if (question === 'delete') store.deleted.add(url);
+      store.changes++;
+      wrong(null);
+      take(a);
+    } catch (e) {
+      mine();
+      draw();
+      wrong(e);
+    }
+  });
 }
 const wrong = e => {
   if (e?.message === store.error) return;
@@ -82,6 +112,15 @@ export const threads = () => (counting ??= ask('threads').then(a => {
 const [LOOK, THREADS, SYNC] = [3000, 4000, 120000];
 export function keepFresh(cx, wanted) {
   let [seen, counted, cwd] = [false, 0, null];
+  let working = false;
+  cx.timer.every(100, () => {
+    if (working || !line.length) return;
+    working = true;
+    cx.spawn(async () => {
+      while (line.length) await line.shift()();
+      working = false;
+    });
+  });
   cx.timer.every(500, () => {
     const now = wanted();
     if (!now) return (seen = false);
@@ -114,4 +153,5 @@ const light = c => [1, 3, 5].reduce((s, i, n) => s + parseInt(c.slice(i, i + 2),
 // Light words mean a dark page.
 export const dark = () => light(theme().foreground);
 
+export const showMenu = task => openOverlay({ mod: SELF, kind: 'popup', width: 232, props: { role: 'menu', task: { url: task.url, open: task.open, card: task.card, column: task.column, parent: task.parent, status: task.status } } });
 export const showBoard = only => openOverlay({ mod: SELF, kind: 'dialog', frame: 'none', width: 0.96, height: 0.93, props: { role: 'board', only } });

@@ -9,7 +9,7 @@ English · [Русский](README.ru.md)
 ## Why
 
 - **One board for all projects.** A task lives in the Issues of its project, its card on a board of GitHub Projects. What waits for you comes first.
-- **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. The windows are for looking and for starting: no forms to fill in.
+- **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. You can move, close and delete a task by hand too; there are no forms to fill in.
 - **From a task to a working agent.** In [Herdr](https://github.com/KirillSachkov/herdr-kit) you choose Claude Code, Codex or another agent, and a thread opens in the folder of the project with the task in it.
 - **A project keeps its own ways.** Its statuses, labels, subtasks and boards are shown as they are and never changed.
 - **Nothing between you and GitHub.** One small program in Rust. It asks GitHub through `gh`, so it holds no keys; there is no server, account or telemetry of ours.
@@ -48,6 +48,8 @@ On Windows the first line is `irm https://raw.githubusercontent.com/KirillSachko
 One button spreads the board over the whole window, with the columns side by side and the task you press on the right:
 
 ![The board over the whole window](docs/images/board.png)
+
+**By hand:** press the sign before a task, or the right button on it, and choose: another column, done, not needed, off the board, delete. On the wide board a card can be dragged. Deleting asks once more, for GitHub does not give a task back.
 
 **In the browser:** `task-kit open`, the same with the columns side by side. The page answers only this computer and ends by itself.
 

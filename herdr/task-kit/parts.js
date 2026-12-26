@@ -1,13 +1,16 @@
 // What the tab is made of.
 import { div, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { shared } from 'herdr';
+import { settings, shared } from 'herdr';
 import { doing, sign, tint } from './model.js';
-import { dark, store } from './store.js';
-import { stateText } from './words.js';
+import { dark, showMenu, store } from './store.js';
+import { L, stateText } from './words.js';
 
-const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'next', 'later', 'done', 'contents', 'columns'];
+const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'next', 'later', 'done', 'contents', 'columns', 'more', 'trash'];
 export const FONT = () => shared('kit.font')?.ui ?? 'Geist';
+const zoom = () => settings()?.zoom || 1;
+// Where the pointer is in the element that heard of it, in the pixels we write.
+export const inside = e => (e.local_position ? [e.local_position.x / zoom(), e.local_position.y / zoom()] : null);
 export const icon = (name, size = 14, color) => {
   const el = svg(`mods/${OURS.includes(name) ? 'task-kit' : 'workspace-chrome'}/${name}.svg`).size(size).flex_none();
   return color ? el.text_color(color) : el;
@@ -25,6 +28,13 @@ export const signOf = (task, size = 15) => {
   const [name, color] = sign(task, store.m);
   return icon(name, size, tint(color, dark()));
 };
+// The same as a button: another status is one press away.
+export const status = (t, task, size = 15) => still(h_flex().id(`tk-st-${task.id}`).size(23).m(-4).flex_none().items_center().justify_center().rounded(6).cursor_pointer()).hover(s => s.bg(t.selected)).tooltip(L('Change the status', 'Сменить статус')).accessibility_label(L('Change the status', 'Сменить статус')).on_click(pressed(() => showMenu(task))).child(signOf(task, size));
+// The right button opens the menu of a task everywhere.
+export const menu = (el, task) => el.on_mouse_down('right', (_e, cx) => {
+  cx.stop_propagation();
+  showMenu(task);
+});
 // Between two rows, from where their words begin.
 export const rule = (t, left) => div().h(1).ml(left).mr(16).bg(t.border);
 export const dot = (color, size = 8) => div().size(size).flex_none().rounded(size / 2).bg(color);

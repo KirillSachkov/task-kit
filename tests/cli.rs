@@ -329,11 +329,41 @@ fn a_window_gets_facts_and_no_foreign_code() {
     assert_eq!(p.ask(json!({ "ask": "look", "have": v["stamp"] })), json!({ "same": true }));
     let t = p.ask(json!({ "ask": "task", "url": url("site", 5), "html": true }));
     assert!(t["task"]["stranger"] == true && !t["body"].as_str().unwrap().contains("<img"), "{t}");
-    // Agents change tasks with commands, a window only looks and starts.
-    for w in ["move", "done", "add", "board"] { assert!(p.ask(json!({ "ask": w, "url": url("site", 5), "to": "next", "project": "home", "title": "x" }))["error"].is_string(), "{w}"); }
+    // Recording a task and writing under it is for agents, with commands.
+    for w in ["add", "comment", "board"] { assert!(p.ask(json!({ "ask": w, "url": url("site", 5), "to": "next", "project": "home", "title": "x" }))["error"].is_string(), "{w}"); }
     assert!(p.no(&["move", "site#5", "nowhere"]).contains("nowhere"));
     let here = p.ask(json!({ "ask": "here", "cwd": p.at("shop") }));
     assert_eq!((here["project"].clone(), here["repo"].clone()), (json!("shop"), json!("ann/shop")));
+}
+#[test]
+fn a_person_moves_closes_and_deletes_by_hand() {
+    let p = Place::ready();
+    p.ask(json!({ "ask": "sync" }));
+    let by = |ask: &str, repo: &str, n: u64, to: Option<&str>| { let v = p.ask(json!({ "ask": ask, "url": url(repo, n), "to": to })); assert!(v["error"].is_null() && v["tasks"].is_array(), "{ask}: {v}"); };
+    by("move", "shop", 20, Some("In progress"));
+    assert_eq!((p.there("shop", 20)["column"].clone(), p.seen(&url("shop", 20))["column"].clone()), (json!("In progress"), json!("In progress")));
+    // The column of the closed closes, and out of it a task is opened again.
+    by("move", "shop", 20, Some("Done"));
+    assert_eq!((p.there("shop", 20)["state"].clone(), p.there("shop", 20)["column"].clone()), (json!("CLOSED"), json!("Done")));
+    by("move", "shop", 20, Some("Next"));
+    assert_eq!((p.there("shop", 20)["state"].clone(), p.there("shop", 20)["column"].clone()), (json!("OPEN"), json!("Next")));
+    // A subtask is closed and opened without a card, and its task counts along.
+    let counts = || { let t = p.seen(&url("shop", 12)); (t["done"].as_u64().unwrap(), t["total"].as_u64().unwrap()) };
+    assert_eq!(counts(), (1, 3));
+    by("done", "shop", 14, None);
+    assert_eq!((p.there("shop", 14)["state"].clone(), p.there("shop", 14)["card"].clone(), p.there("shop", 14)["status"].clone(), counts()), (json!("CLOSED"), json!(false), json!("In progress"), (2, 3)));
+    by("reopen", "shop", 14, None);
+    assert_eq!((p.there("shop", 14)["state"].clone(), p.there("shop", 14)["card"].clone(), counts()), (json!("OPEN"), json!(false), (1, 3)));
+    by("delete", "shop", 14, None);
+    assert!(p.seen(&url("shop", 14)).is_null());
+    assert_eq!(counts(), (1, 2));
+    by("off", "shop", 20, None);
+    assert_eq!((p.there("shop", 20)["card"].clone(), p.there("shop", 20)["state"].clone()), (json!(false), json!("OPEN")));
+    // GitHub refuses: nothing is said to be done.
+    let o = p.command(&["ask", &json!({ "ask": "delete", "url": url("shop", 20) }).to_string()]).env("FAKE_GH_FAIL", "Delete").output().unwrap();
+    assert!(text(&o.stdout).contains("error") && p.seen(&url("shop", 20))["open"] == true);
+    // An agent has no command for it.
+    p.no(&["delete", "shop#20"]);
 }
 #[test]
 fn the_page_answers_only_with_the_key() {

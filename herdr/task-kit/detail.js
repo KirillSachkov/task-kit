@@ -1,9 +1,9 @@
 // One task: its text, what is under it, what was said, and the way to give it to an agent.
 import { div } from 'gpui-kit';
 import { h_flex, v_flex, Scrollbar, ScrollHandle, TextView } from 'gpui-base';
-import { ago, doing, parts } from './model.js';
-import { button, dot, empty, icon, iconButton, labels, live, pill, plain, pressed, progress, rule, signOf, spinner, still } from './parts.js';
-import { act, ask, browse, openThread, outside, store, tell } from './store.js';
+import { again, ago, doing, parts } from './model.js';
+import { button, dot, empty, icon, iconButton, labels, live, pill, plain, pressed, progress, rule, signOf, spinner, status, still, menu } from './parts.js';
+import { act, ask, browse, change, now, openThread, outside, showMenu, store, tell } from './store.js';
 import { agoText, L } from './words.js';
 
 export class Detail {
@@ -83,12 +83,25 @@ export class Detail {
   draw(t) {
     const { m } = store;
     // The list knows what was changed just now, the whole task what the list doesn't: a closed one, one of another project.
-    const x = m.at.get(this.url) ?? this.whole?.task;
+    const x = m.at.get(this.url) ?? (this.whole && now(this.whole.task));
+    const away = store.deleted.has(this.url);
+    if (away || this.changes !== store.changes) {
+      this.changes = store.changes;
+      this.cx.spawn(async cx => {
+        // Not from within a drawing.
+        await cx.sleep(0);
+        this.kept.clear();
+        if (away) this.back();
+        else this.load();
+        cx.notify();
+      });
+    }
     const ref = x?.ref ?? this.url.split('/').slice(-3).join('/').replace('/issues/', '#');
     const head = h_flex().h(44).flex_none().px(8).gap(2).items_center().when(!this.whole, d => d.border_b(1).border_color(t.border))
       .child(iconButton(t, 'tk-back', 'chevron-left', L('Back', 'Назад'), () => this.back(), { size: 15 }))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(ref))
       .child(iconButton(t, 'tk-web', 'globe', L('Open on the page of tasks', 'Открыть на странице задач'), () => browse(this.url)))
+      .children(x ? [iconButton(t, 'tk-more', 'more', L('Status, delete', 'Статус, удаление'), () => showMenu(x))] : [])
       .child(iconButton(t, 'tk-out', 'open', L('Open on GitHub', 'Открыть на GitHub'), () => outside(this.url)))
       .children(this.leave ? [iconButton(t, 'tk-shut', 'x', L('Close the task', 'Закрыть задачу'), () => this.close())] : []);
     const body = [];
@@ -111,7 +124,7 @@ export class Detail {
     const under = w.under.length;
     return v_flex().flex_none().w_full().border_b(1).border_color(t.border)
       .child(h_flex().w_full().h(36).px(8).pb(6).gap(1).items_center()
-        .children(under ? [way('under', L('Subtasks', 'Подзадачи'), `${w.under.filter(u => !u.open).length}/${under}`)] : [])
+        .children(under ? [way('under', L('Subtasks', 'Подзадачи'), `${w.under.filter(u => !now(u).open).length}/${under}`)] : [])
         .child(way('text', L('Text', 'Описание')))
         .children(w.comments.length ? [way('said', L('Comments', 'Комментарии'), w.comments.length + w.earlier)] : [])
         .child(div().flex_1())
@@ -138,12 +151,12 @@ export class Detail {
   }
   // What is still to do comes first, what is done stays folded: a task may have dozens.
   under(t) {
-    const { under } = this.whole;
+    const under = this.whole.under.map(now).filter(u => !u.gone);
     if (!under.length) return [];
     const [left, made] = [under.filter(u => u.open), under.filter(u => !u.open)];
     const row = (u, i, all) => {
-      const el = h_flex().id(`tk-u-${u.id}`).mx(6).px(10).py(7).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.open(u.url)))
-        .child(h_flex().h(19).flex_none().items_center().child(signOf(u))).child(div().flex_1().min_w(0).line_height('19px').when(!u.open, d => d.text_color(t.muted)).child(u.title))
+      const el = menu(h_flex().id(`tk-u-${u.id}`), u).mx(6).px(10).py(7).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.open(u.url)))
+        .child(h_flex().h(19).flex_none().items_center().child(status(t, u))).child(div().flex_1().min_w(0).line_height('19px').when(!u.open, d => d.text_color(t.muted)).child(u.title))
         .children(u.total ? [h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.muted).child(progress(t, u))] : [])
         .children(store.threads[u.url] ? [h_flex().flex_none().h(19).items_center().child(live(t, store.threads[u.url]))] : u.open && u.status ? [h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(u.status)] : []);
       return i < all.length - 1 ? v_flex().w_full().child(el).child(rule(t, 40)) : el;
@@ -164,7 +177,7 @@ export class Detail {
     const parent = x.parent ? m.at.get(x.parent) : null;
     const facts = [
       div().flex_none().child(L(`by ${x.author}, ${agoText(ago(Date.parse(x.created)))} ago`, `${x.author}, ${agoText(ago(Date.parse(x.created)))} назад`)),
-      ...(x.open ? (x.column ? [h_flex().flex_none().gap(5).items_center().child(signOf(x, 13)).child(x.column)] : []) : [div().flex_none().child(L('closed', 'закрыта'))]),
+      still(h_flex().id('tk-column').h(22).mx(-6).px(6).gap(5).flex_none().items_center().rounded(6).cursor_pointer()).tooltip(L('Change the status', 'Сменить статус')).hover(s => s.bg(t.selected).text_color(t.foreground)).on_click(pressed(() => showMenu(x))).child(signOf(x, 13)).child(x.open ? x.column ?? L('open', 'открыта') : L('closed', 'закрыта')).child(icon('chevron-down', 10)),
       ...(x.status ? [div().id('tk-status').flex_none().tooltip(L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект')).child(x.status)] : []),
       ...labels(t, x.labels, 8), ...x.who.map(w => div().flex_none().child(`@${w}`)),
     ];
@@ -177,9 +190,10 @@ export class Detail {
     const agent = x.open && !thread && m.start && m.agents.length;
     out.push(line().children([
       ...(agent ? [button(t, 'tk-start', L('Give to an agent', 'Отдать агенту'), () => (this.start = !this.start), { main: !this.start, glyph: 'play', busy: this.busy })] : []),
+      x.open ? button(t, 'tk-done', L('Done', 'Готово'), () => change(x, 'done'), { glyph: 'check' }) : button(t, 'tk-again', L('Open again', 'Открыть снова'), () => change(x, ...again(x, m)), { glyph: 'reload' }),
       // What else is wanted, to accept, to answer, to put off, the person says to an agent in their own words.
       button(t, 'tk-tell', L('To the chat', 'В чат'), () => this.to(() => tell(L(`The task “${x.title}” ${x.url}: `, `Задача «${x.title}» ${x.url}: `))), { glyph: 'square-pen' }),
-      button(t, 'tk-copy', this.copied ? L('Copied', 'Скопировано') : L('Copy', 'Скопировать'), () => this.copy(), { glyph: this.copied ? 'check' : 'copy' }),
+      iconButton(t, 'tk-copy', this.copied ? 'check' : 'copy', this.copied ? L('Copied', 'Скопировано') : L('Copy for an agent', 'Скопировать для агента'), () => this.copy()),
     ]));
     if (this.start && agent) out.push(this.starting(t, m, x));
     return out;

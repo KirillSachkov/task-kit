@@ -142,6 +142,8 @@ pub fn column(board: &str, card: &str, field: &str, option: &str) -> Result<()> 
 pub fn off(board: &str, card: &str) -> Result<()> { change("Off", "mutation Off($board:ID!,$card:ID!){deleteProjectV2Item(input:{projectId:$board,itemId:$card}){deletedItemId}}", json!({ "board": board, "card": card })).map(drop) }
 pub fn close(issue: &str, dropped: bool) -> Result<()> { change("Close", "mutation Close($issue:ID!,$why:IssueClosedStateReason!){closeIssue(input:{issueId:$issue,stateReason:$why}){clientMutationId}}", json!({ "issue": issue, "why": if dropped { "NOT_PLANNED" } else { "COMPLETED" } })).map(drop) }
 pub fn reopen(issue: &str) -> Result<()> { change("Reopen", "mutation Reopen($issue:ID!){reopenIssue(input:{issueId:$issue}){clientMutationId}}", json!({ "issue": issue })).map(drop) }
+/// For good: GitHub keeps nothing of it, and only who runs the repository may do it.
+pub fn delete(issue: &str) -> Result<()> { change("Delete", "mutation Delete($issue:ID!){deleteIssue(input:{issueId:$issue}){clientMutationId}}", json!({ "issue": issue })).map(drop) }
 pub fn comment(issue: &str, body: &str) -> Result<()> { change("Comment", "mutation Comment($issue:ID!,$body:String!){addComment(input:{subjectId:$issue,body:$body}){clientMutationId}}", json!({ "issue": issue, "body": body })).map(drop) }
 pub fn transfer(issue: &str, repo: &str) -> Result<Value> {
     Ok(change("Transfer", &format!("mutation Transfer($issue:ID!,$repo:ID!){{transferIssue(input:{{issueId:$issue,repositoryId:$repo,createLabelsIfMissing:false}}){{issue{{{ISSUE}}}}}}}"), json!({ "issue": issue, "repo": repo }))?["transferIssue"]["issue"].clone())

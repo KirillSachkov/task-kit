@@ -119,13 +119,31 @@ impl Snapshot {
     pub fn fresh(&self, s: &Settings, older: i64) -> bool { system::now() - self.at < older && s.projects.iter().all(|p| self.asked.contains(&p.repo)) }
     pub fn task(&self, url: &str) -> Option<&Task> { self.tasks.iter().find(|t| t.url == url) }
     /// A change goes into what is kept now: while GitHub was answering, another agent may have written there too.
-    fn learn(&mut self, t: &Task, gone: Option<&str>) -> Result<()> {
+    fn change(&mut self, by: impl FnOnce(&mut Snapshot)) -> Result<()> {
         let _held = system::hold(&system::cache_dir())?;
         if let Some(now) = Snapshot::raw().filter(|n| n.board.id == self.board.id) { (self.at, self.tasks, self.touched) = (now.at, now.tasks, now.touched); }
-        if let Some(url) = gone { self.tasks.retain(|x| x.url != url); self.touched.insert(url.to_owned(), system::now()); }
-        self.touched.insert(t.url.clone(), system::now());
-        self.set(t.clone());
+        by(self);
         self.keep()
+    }
+    fn drop_(&mut self, url: &str) { self.tasks.retain(|x| x.url != url); self.touched.insert(url.to_owned(), system::now()); }
+    fn learn(&mut self, t: &Task, gone: Option<&str>) -> Result<()> {
+        self.change(|k| {
+            if let Some(url) = gone { k.drop_(url); }
+            k.touched.insert(t.url.clone(), system::now());
+            k.set(t.clone());
+        })
+    }
+    fn forget(&mut self, url: &str) -> Result<()> { self.change(|k| k.drop_(url)) }
+    /// The same, when it was opened or closed: the task above it counts what is done under it.
+    fn settle(&mut self, t: &Task, was: bool) -> Result<()> {
+        self.learn(t, None)?;
+        if was != t.open { self.recount(t, |p| p.done = if t.open { p.done.saturating_sub(1) } else { (p.done + 1).min(p.total) })?; }
+        Ok(())
+    }
+    fn recount(&mut self, t: &Task, by: impl Fn(&mut Task)) -> Result<()> {
+        let Some(mut p) = t.parent.as_ref().and_then(|p| self.task(p)).cloned() else { return Ok(()) };
+        by(&mut p);
+        self.learn(&p, None)
     }
     fn set(&mut self, t: Task) { match self.tasks.iter_mut().find(|x| x.url == t.url) { Some(x) => *x = t, None => self.tasks.insert(0, t) } }
     /// The name of a column: of what it means, or as it stands on the board.
@@ -187,10 +205,11 @@ pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: &Note) -> Result
     if k.columns.role(&name) == Some("done") { bail!(l!("A task gets to “{name}” when it is closed: task-kit done {repo}#{n}", "В «{name}» задача попадает, когда её закрывают: task-kit done {repo}#{n}")) }
     let (mut t, open) = fresh(k, repo, n)?;
     let note = note.allowed(&t.repo, open)?;
+    let was = t.open;
     if !t.open { github::reopen(&t.id)?; t.open = true; }
     place(k, &mut t, &name)?;
     if let Some(text) = note { github::comment(&t.id, text)?; t.comments += 1; }
-    k.learn(&t, None)?;
+    k.settle(&t, was)?;
     Ok(t)
 }
 fn place(k: &Snapshot, t: &mut Task, name: &str) -> Result<()> {
@@ -203,12 +222,13 @@ fn place(k: &Snapshot, t: &mut Task, name: &str) -> Result<()> {
 /// Closes a task, with the result or the reason. What is still open under it is named, not touched.
 pub fn done(k: &mut Snapshot, repo: &str, n: u64, note: &Note, dropped: bool) -> Result<Task> {
     let (mut t, open) = fresh(k, repo, n)?;
+    let was = t.open;
     if let Some(text) = note.allowed(&t.repo, open)? { github::comment(&t.id, text)?; t.comments += 1; }
     // A closed one may still turn out not to have been needed.
     if t.open || dropped { github::close(&t.id, dropped)?; t.open = false; }
     // The board moves it by a rule of its own; one that has lost the rule would keep it where it was.
     if t.card.is_some() && let Some(name) = k.columns.get("done").map(str::to_owned) { place(k, &mut t, &name)?; }
-    k.learn(&t, None)?;
+    k.settle(&t, was)?;
     Ok(t)
 }
 /// Words of the person under the task: it stays where it is.
@@ -218,6 +238,22 @@ pub fn comment(k: &mut Snapshot, repo: &str, n: u64, note: &Note) -> Result<Task
     github::comment(&t.id, text)?;
     t.comments += 1;
     k.learn(&t, None)?;
+    Ok(t)
+}
+/// Opens a closed one again where it is: a subtask gets no card by that.
+pub fn reopen(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
+    let (mut t, _) = fresh(k, repo, n)?;
+    let was = t.open;
+    if !t.open { github::reopen(&t.id)?; t.open = true; }
+    k.settle(&t, was)?;
+    Ok(t)
+}
+/// Deletes the issue itself, with its text and comments. The person does it in a window, after a second question; there is no command for it.
+pub fn delete(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
+    let (t, _) = fresh(k, repo, n)?;
+    github::delete(&t.id)?;
+    k.forget(&t.url)?;
+    k.recount(&t, |p| { p.total = p.total.saturating_sub(1); if !t.open { p.done = p.done.saturating_sub(1); } })?;
     Ok(t)
 }
 /// Takes the card away; the issue stays.

@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, InputState, ScrollHandle, Scrollbar } from 'gpui
 import { checking, layout, nextCommand, run, theme, window } from 'herdr';
 import { Detail } from './detail.js';
 import { ago, filters, issues, nested, search, sections, tiles, tint } from './model.js';
-import { bones, button, dot, empty, FONT, icon, iconButton, labels, live, pill, plain, pressed, progress, rule, signOf, spinner, still, tab } from './parts.js';
+import { bones, button, dot, empty, FONT, icon, iconButton, labels, live, menu, pill, plain, pressed, progress, rule, spinner, status, still, tab } from './parts.js';
 import { browse, dark, keepFresh, look, SELF, showBoard, store, sync, tell, watch } from './store.js';
 import { agoText, L } from './words.js';
 
@@ -173,8 +173,8 @@ export class Panel {
       ...(x.total ? [kids ? still(h_flex().id(`tk-o-${x.id}`).h(20).ml(-5).px(5).gap(4).flex_none().items_center().rounded(5).cursor_pointer()).tooltip(open ? L('Fold the subtasks', 'Свернуть подзадачи') : L('Show the subtasks', 'Показать подзадачи')).hover(s => s.bg(t.selected).text_color(t.foreground)).on_click(pressed(() => (open ? this.open.delete(x.url) : this.open.add(x.url)))).child(icon(open ? 'chevron-down' : 'chevron-right', 11, t.muted)).child(progress(t, x)) : progress(t, x)] : []),
       ...labels(t, x.labels, 2),
     ];
-    return h_flex().id(`tk-${x.id}`).mx(6).pl(10 + depth * 22).pr(10).py(small ? 7 : 9).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).active(s => s.bg(t.selected)).on_click(pressed(() => this.detail.open(x.url)))
-      .child(h_flex().flex_none().h(19).items_center().child(signOf(x)))
+    return menu(h_flex().id(`tk-${x.id}`), x).mx(6).pl(10 + depth * 22).pr(10).py(small ? 7 : 9).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).active(s => s.bg(t.selected)).on_click(pressed(() => this.detail.open(x.url)))
+      .child(h_flex().flex_none().h(19).items_center().child(status(t, x)))
       .child(v_flex().flex_1().min_w(0).gap(4).child(div().w_full().max_h(38).overflow_hidden().line_height('19px').when(!x.open, d => d.text_color(t.muted)).child(x.title))
         .children(facts.length ? [h_flex().w_full().h(18).gap(9).items_center().overflow_hidden().text_size(12).text_color(t.muted).children(facts)] : []))
       .child(h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(thread ? live(t, thread) : small && x.status ? x.status : agoText(ago(x.at))));

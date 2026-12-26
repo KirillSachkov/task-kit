@@ -1,5 +1,5 @@
-// The tasks in the browser, to look at and to give to an agent; agents record, move and close them. The page asks the program (src/ask.rs) the same questions as the tab in Herdr; model.js is the tab's own.
-import { ago, board as columns, doing, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
+// The tasks in the browser, to look at, to give to an agent and to move, close or delete by hand; agents record them. The page asks the program (src/ask.rs) the same questions as the tab in Herdr; model.js is the tab's own.
+import { again, ago, board as columns, changed, choices, doing, effect, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
 
 // The program writes its language into the page.
 const ru = document.documentElement.lang === 'ru';
@@ -24,13 +24,13 @@ const draw = name => {
   }
   return s;
 };
-const ICON = { right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'], contents: ['M4 6h16', 'M8 12h12', 'M8 18h12'] };
+const ICON = { right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'], contents: ['M4 6h16', 'M8 12h12', 'M8 18h12'], more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'], minus: ['M5 12h14'], trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'] };
 // How far a task is: the same signs as in the tab.
 const SIGNS = { later: '<circle cx="8" cy="8" r="6" stroke-dasharray="2.2 1.57"/>', next: '<circle cx="8" cy="8" r="6"/>', doing: '<circle cx="8" cy="8" r="6"/><path class="full" d="M8 4.500a3.500 3.500 0 0 1 0 7z"/>', waiting: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM7.100 4.200h1.800v4.800H7.100zM7.100 10.200h1.800v1.800H7.100z"/>', done: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM11.900 6.300 7.300 10.900 4.400 8l1.200-1.200 1.700 1.700 3.400-3.400z"/>' };
 const icon = (name, press, title, more = {}) => el('button.icon', { onclick: press, title, 'aria-label': title, ...more }, draw(name));
 
-// view: board | project. only: the project the board is narrowed to. repo: whose issues the second view shows. url: the task on the right.
-const state = { m: null, look: null, view: 'board', only: null, repo: null, open: new Set(), words: '', url: null, whole: null, kept: new Map(), threads: {}, busy: false, syncing: false, start: false, agent: null, tree: false, sure: false, made: false, contents: false, column: null, error: null };
+// view: board | project. only: the project the board is narrowed to. repo: whose issues the second view shows. url: the task on the right. pending: address → what a press has made of the task while GitHub does not know it yet.
+const state = { pending: new Map(), drag: null, m: null, look: null, view: 'board', only: null, repo: null, open: new Set(), words: '', url: null, whole: null, kept: new Map(), threads: {}, busy: false, syncing: false, start: false, agent: null, tree: false, sure: false, made: false, contents: false, column: null, error: null };
 const night = matchMedia('(prefers-color-scheme: dark)');
 const dot = color => el('span.dot', { style: `background:${color}` });
 const mark = (name, color) => {
@@ -39,6 +39,7 @@ const mark = (name, color) => {
   return s;
 };
 const signOf = t => mark(...sign(t, state.m));
+const status = t => el('button.status', { type: 'button', title: L('Change the status', 'Сменить статус'), 'aria-label': L('Change the status', 'Сменить статус'), onclick: e => under(t, e) }, signOf(t));
 const columnDot = c => (c.role ? mark(c.role, c.color) : dot(tint(c.color, night.matches)));
 
 async function ask(question, data = {}) {
@@ -71,9 +72,73 @@ const when = then => {
 function take(a) {
   if (a.same) return;
   state.look = a;
-  state.m = a.tasks ? model(a) : null;
-  render();
+  redraw();
 }
+function redraw() {
+  state.m = state.look.tasks ? model(changed(state.look, state.pending)) : null;
+  // What is being carried must stay under the hand.
+  if (!state.drag) render();
+}
+const now = t => ({ ...t, ...state.pending.get(t.url) });
+// Shown at once and taken back when GitHub refuses; one after another, so the last press wins.
+let line = Promise.resolve();
+function change(t, question, data = {}) {
+  const { url } = t;
+  const patch = effect(t, state.m, question, data);
+  state.pending.set(url, patch);
+  if (question === 'delete' && state.url === url) go(null)();
+  redraw();
+  const mine = () => state.pending.get(url) === patch && state.pending.delete(url);
+  line = line.then(async () => {
+    try {
+      const a = await ask(question, { url, ...data });
+      mine();
+      state.kept.clear();
+      trouble(null);
+      take(a);
+    } catch (e) {
+      mine();
+      trouble(e.message);
+      redraw();
+    }
+    if (state.url) load(state.url);
+  });
+}
+// The menu of a task beside what was pressed: another column, done, off the board, away for good.
+function menu(t, x, y) {
+  const box = $('menu');
+  const close = () => box.hidePopover();
+  const act = (question, data) => () => {
+    close();
+    change(t, question, data);
+  };
+  const row = (glyph, name, press, on = false, more = '') => el(`button${more}`, { role: 'menuitem', onclick: press }, el('span.glyph', {}, glyph), el('span', {}, name), on && draw('check'));
+  const list = [
+    ...choices(t, state.m).map(c => row(columnDot(c), c.name ?? (c.role === 'done' ? L('Done', 'Готово') : L('Open', 'Открыта')), c.on ? close : act(c.ask, c.to ? { to: c.to } : {}), c.on)), el('hr'),
+    t.open && row(draw('x'), L('Not needed', 'Не нужна'), act('done', { dropped: true })),
+    t.card && row(draw('minus'), L('Take off the board', 'Убрать с доски'), act('off')),
+    row(draw('trash'), L('Delete…', 'Удалить…'), () => {
+      box.replaceChildren(el('div.sure', {}, el('b', {}, L('Delete the task for good?', 'Удалить задачу навсегда?')), el('p', {}, L('Its text and comments go too, GitHub does not give them back. To only put it away, mark it as not needed.', 'Текст и комментарии тоже исчезнут, GitHub их не вернёт. Чтобы просто убрать её, отметь «Не нужна».')), el('div.acts', {}, el('button.plain.bad', { onclick: act('delete') }, L('Delete', 'Удалить')), el('button.plain', { onclick: close, autofocus: true }, L('Cancel', 'Отмена')))));
+      put();
+      box.querySelector('[autofocus]').focus();
+    }, false, '.bad'),
+  ];
+  const put = () => Object.assign(box.style, { left: `${Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8))}px`, top: `${Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8))}px` });
+  box.replaceChildren(...list.filter(Boolean));
+  box.showPopover();
+  put();
+  box.querySelector('button').focus();
+}
+const under = (t, e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const r = e.currentTarget.getBoundingClientRect();
+  menu(t, r.left, r.bottom + 4);
+};
+const byHand = t => ({ oncontextmenu: e => {
+  e.preventDefault();
+  menu(t, e.clientX, e.clientY);
+} });
 
 // --- What a task looks like in a list
 
@@ -88,11 +153,28 @@ const at = url => (url ? `#/task/${encodeURIComponent(url)}` : '#/');
 const go = url => () => (location.hash = at(url));
 
 function card(t) {
-  return el(`button.card${t.open ? '' : '.shut'}`, { onclick: go(t.url), 'aria-current': t.url === state.url, 'data-url': t.url }, el('div.name', {}, t.title), facts(t));
+  return el(`button.card${t.open ? '' : '.shut'}`, { onclick: go(t.url), 'aria-current': t.url === state.url, 'data-url': t.url, draggable: 'true', ...byHand(t), ondragstart: e => {
+    state.drag = t;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/uri-list', t.url);
+  }, ondragend: () => {
+    state.drag = null;
+    render();
+  } }, el('div.name', {}, t.title), facts(t));
 }
 function column(c) {
   const list = c.tasks.slice(0, c.role === 'done' ? 30 : 300);
-  return el(`section.column${list.length || c.role === 'waiting' ? '' : '.bare'}`, { 'aria-label': c.name ?? '' }, el('h2', {}, columnDot(c), c.name ?? L('Without a column', 'Без колонки'), el('i', {}, String(c.tasks.length))), el('div.cards', {}, list.map(card), !list.length && c.role === 'waiting' && el('div.empty', {}, L('Nothing needs you now.', 'Сейчас ничего не ждёт.'))));
+  return el(`section.column${list.length || c.role === 'waiting' ? '' : '.bare'}`, { 'aria-label': c.name ?? '', ...(c.name === null ? {} : { ondragover: e => {
+    if (!state.drag) return;
+    e.preventDefault();
+    e.currentTarget.classList.add('goal');
+  }, ondragleave: e => e.currentTarget.contains(e.relatedTarget) || e.currentTarget.classList.remove('goal'), ondrop: e => {
+    const t = state.drag;
+    e.preventDefault();
+    state.drag = null;
+    if (t && t.column !== c.name) change(t, 'move', { to: c.name });
+    else render();
+  } }) }, el('h2', {}, columnDot(c), c.name ?? L('Without a column', 'Без колонки'), el('i', {}, String(c.tasks.length))), el('div.cards', {}, list.map(card), !list.length && c.role === 'waiting' && el('div.empty', {}, L('Nothing needs you now.', 'Сейчас ничего не ждёт.'))));
 }
 const wide = matchMedia('(min-width: 761px)');
 function board(m) {
@@ -108,10 +190,10 @@ function rows(list, more = {}) {
       open ? state.open.delete(t.url) : state.open.add(t.url);
       render();
     } } : null;
-    const open_ = { onclick: e => e.target.closest('.fold') || go(t.url)(), 'aria-current': t.url === state.url, 'data-url': t.url };
-    if (depth && !t.total) return el('div.line.small', pad, el('button', open_, signOf(t), el('span.name', {}, t.title), el('small', {}, live(state.threads[t.url]) ?? t.status ?? when(t.at))));
-    // A button may not hold a button, so this one is a link by its role.
-    return el('div.line', pad, el('div.press', { role: 'link', tabindex: 0, onkeydown: e => e.key === 'Enter' && e.target === e.currentTarget && go(t.url)(), ...open_ }, signOf(t), el('div', {}, el('div.name', {}, t.title), facts(t, { ...more, fold }))));
+    // A button may not hold a button, so a line is a link by its role.
+    const open_ = { role: 'link', tabindex: 0, onkeydown: e => e.key === 'Enter' && e.target === e.currentTarget && go(t.url)(), ...byHand(t), onclick: e => e.target.closest('.fold, .status') || go(t.url)(), 'aria-current': t.url === state.url, 'data-url': t.url };
+    if (depth && !t.total) return el('div.line.small', pad, el('div.press', open_, status(t), el('span.name', {}, t.title), el('small', {}, live(state.threads[t.url]) ?? t.status ?? when(t.at))));
+    return el('div.line', pad, el('div.press', open_, status(t), el('div', {}, el('div.name', {}, t.title), facts(t, { ...more, fold }))));
   }));
 }
 function project(m) {
@@ -212,7 +294,7 @@ function task() {
   const { url, m, whole } = state;
   box.hidden = !url || !m;
   if (box.hidden) return (shown = null);
-  const t = m.at.get(url) ?? whole?.task;
+  const t = m.at.get(url) ?? (whole && now(whole.task));
   const top = shown === url ? box.scrollTop : 0;
   const held = document.activeElement?.dataset?.k;
   shown = url;
@@ -222,13 +304,13 @@ function task() {
   if (t) {
     const thread = state.threads[url];
     if (t.parent) out.push(el('button.up', { onclick: go(t.parent) }, L('Part of ', 'Часть задачи '), `«${m.at.get(t.parent)?.title ?? `#${t.parent.split('/').at(-1)}`}»`));
-    out.push(el('h2', {}, t.title), el('div.facts', {}, el('span', {}, `${t.author}, ${when(Date.parse(t.created))}${L(' ago', ' назад')}`), t.open ? t.column && el('span', {}, columnDot(m.columns.find(c => c.name === t.column) ?? {}), t.column) : el('span', {}, L('closed', 'закрыта')), t.status && el('span', { title: L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект') }, t.status), t.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), labels(t, 9)));
+    out.push(el('h2', {}, t.title), el('div.facts', {}, el('span', {}, `${t.author}, ${when(Date.parse(t.created))}${L(' ago', ' назад')}`), el('button.column-of', { title: L('Change the status', 'Сменить статус'), onclick: e => under(t, e) }, signOf(t), t.open ? t.column ?? L('open', 'открыта') : L('closed', 'закрыта'), draw('down')), t.status && el('span', { title: L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект') }, t.status), t.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), labels(t, 9)));
     if (thread) out.push(el('div.box.thread', {}, el('span.facts', { style: 'margin:0' }, live(thread)), el('span.gap', {}, L('The thread is open in Herdr', 'Тред открыт в Herdr'))));
     const agent = t.open && !thread && m.start && m.agents.length > 0;
     out.push(el('div.acts', {}, agent && button(state.start ? 'plain' : 'main', 'start', L('Give to an agent', 'Отдать агенту'), () => {
       state.start = !state.start;
       task();
-    }, 'play'), button('plain', 'copy', L('Copy for an agent', 'Скопировать для агента'), () => copyFor(url), 'copy')));
+    }, 'play'), t.open ? button('plain', 'done', L('Done', 'Готово'), () => change(t, 'done'), 'check') : button('plain', 'again', L('Open again', 'Открыть снова'), () => change(t, ...again(t, m)), 'sync'), button('plain', 'copy', L('Copy for an agent', 'Скопировать для агента'), () => copyFor(url), 'copy')));
     if (agent && state.start) {
       const chosen = state.agent ?? (m.agents.some(a => a.id === m.agent) ? m.agent : m.agents[0].id);
       const tick = (key, words) => el('label', {}, el('input', { type: 'checkbox', checked: state[key], onchange: e => {
@@ -253,16 +335,16 @@ function task() {
         return d;
       };
       const part = (id, name, side, ...kids) => el('section.part', { id: `part-${id}` }, el('h3', {}, name, side), ...kids);
-      const { under } = whole;
-      if (under.length) {
+      const subs = whole.under.map(now).filter(u => !u.gone);
+      if (subs.length) {
         // What is still to do comes first, what is done stays folded: a task may have dozens.
-        const [left, made] = [under.filter(u => u.open), under.filter(u => !u.open)];
-        const row = u => el(`button${u.open ? '' : '.shut'}`, { onclick: go(u.url) }, signOf(u), el('span', {}, u.title), el('small', {}, bar(u), live(state.threads[u.url]) ?? (u.open ? (u.status ?? '') : '')));
-        out.push(part('under', L('Subtasks', 'Подзадачи'), el('div.facts', {}, bar({ done: made.length, total: under.length })), el('div.under', {}, left.map(row), made.length > 0 && el('button.shut', { 'data-k': 'made', 'aria-expanded': state.made, onclick: () => {
+        const [left, made] = [subs.filter(u => u.open), subs.filter(u => !u.open)];
+        const row = u => el(`div.press${u.open ? '' : '.shut'}`, { role: 'link', tabindex: 0, onkeydown: e => e.key === 'Enter' && e.target === e.currentTarget && go(u.url)(), ...byHand(u), onclick: go(u.url) }, status(u), el('span', {}, u.title), el('small', {}, bar(u), live(state.threads[u.url]) ?? (u.open ? (u.status ?? '') : '')));
+        out.push(part('under', L('Subtasks', 'Подзадачи'), el('div.facts', {}, bar({ done: made.length, total: subs.length })), el('div.under', {}, left.map(row), made.length > 0 && el('button.shut', { 'data-k': 'made', 'aria-expanded': state.made, onclick: () => {
           state.made = !state.made;
           task();
         } }, draw(state.made ? 'down' : 'right'), el('span', {}, L(`${made.length} done`, `Сделано ${made.length}`))), state.made && made.map(row))));
-        ways.push(['under', L('Subtasks', 'Подзадачи'), `${made.length}/${under.length}`]);
+        ways.push(['under', L('Subtasks', 'Подзадачи'), `${made.length}/${subs.length}`]);
       }
       const body = whole.body.trim() ? text(whole.body) : el('div.hint', {}, L('There is no text.', 'Текста нет.'));
       heads.push(...body.querySelectorAll('h1, h2, h3, h4'));
@@ -291,7 +373,7 @@ function task() {
     task();
   }, L('Contents of the text', 'Содержание текста'), { 'aria-expanded': state.contents, 'data-k': 'contents' }));
   const list = state.contents && heads.length > 1 && el('div.heads', {}, heads.map((h, i) => el('button', { style: `padding-left:${10 + (Number(h.tagName[1]) - least) * 16}px`, onclick: reach(`h${i}`) }, h.textContent)));
-  box.replaceChildren(el('div.head', {}, el('header', {}, icon('x', go(null), L('Close', 'Закрыть')), el('span', {}, t?.ref ?? ''), icon('out', () => window.open(url, '_blank', 'noreferrer'), L('Open on GitHub', 'Открыть на GitHub'))), nav, list), el('div.inner', {}, out.filter(Boolean)));
+  box.replaceChildren(el('div.head', {}, el('header', {}, icon('x', go(null), L('Close', 'Закрыть')), el('span', {}, t?.ref ?? ''), t && icon('more', e => under(t, e), L('Status, delete', 'Статус, удаление')), icon('out', () => window.open(url, '_blank', 'noreferrer'), L('Open on GitHub', 'Открыть на GitHub'))), nav, list), el('div.inner', {}, out.filter(Boolean)));
   box.scrollTop = top;
   if (held) box.querySelector(`[data-k="${held}"]`)?.focus({ preventScroll: true });
 }
@@ -356,6 +438,7 @@ $('search').oninput = e => {
 };
 addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName);
+  if (e.key === 'Escape' && $('menu').matches(':popover-open')) return;
   if (e.key === 'Escape') {
     if (document.activeElement === $('search') && $('search').value) {
       state.words = $('search').value = '';

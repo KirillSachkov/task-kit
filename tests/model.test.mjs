@@ -1,7 +1,7 @@
 // What the tab and the page in the browser share: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ago, board, doing, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
+import { again, ago, board, changed, choices, doing, effect, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
 
 const task = (repo, number, title, more = {}) => ({ id: `${repo}${number}`, url: `https://github.com/ann/${repo}/issues/${number}`, repo: `ann/${repo}`, number, title, open: true, status: null, labels: [], parent: null, card: null, column: null, updated: `2026-12-${10 + number}T00:00:00Z`, ...more });
 const look = {
@@ -37,6 +37,28 @@ test('only a card can wait for the person', () => {
   const m = model(look);
   const of = more => sign(task('shop', 9, 'x', more), m)[0];
   assert.deepEqual([of({ card: 'z', column: 'Waiting' }), of({ status: 'In review' }), of({ status: 'Ready' }), of({}), of({ open: false, status: 'In progress' }), of({ card: 'z', column: 'Done' })], ['waiting', 'doing', 'next', 'later', 'done', 'later']);
+});
+test('a press is seen before GitHub knows it', () => {
+  const m = model(look);
+  const press = (t, ask, more) => model(changed(look, new Map([[t.url, effect(t, m, ask, more)]])));
+  const [one, two] = m.tasks;
+  assert.deepEqual(press(one, 'move', { to: 'Waiting' }).at.get(one.url).column, 'Waiting');
+  assert.deepEqual([press(one, 'move', { to: 'Done' }), press(one, 'done')].map(x => [x.at.get(one.url).column, x.at.get(one.url).open]), [['Done', false], ['Done', false]]);
+  assert.deepEqual(press(one, 'off').columns.find(c => c.role === 'doing').tasks, []);
+  // The task above counts along, and a subtask gets no card by being done.
+  const counted = { ...look, tasks: look.tasks.map(t => (t.number === 1 ? { ...t, done: 0, total: 2 } : t)) };
+  const with_ = (ask, t = two) => { const x = model(changed(counted, new Map([[t.url, effect(t, m, ask)]]))).at; return [x.get(one.url).done, x.get(one.url).total, x.get(t.url)?.card ?? null, x.has(t.url)]; };
+  assert.deepEqual(with_('done'), [1, 2, null, true]);
+  assert.deepEqual(with_('delete'), [0, 1, null, false]);
+});
+test('a task goes to any column, a subtask is open or done', () => {
+  const m = model(look);
+  assert.deepEqual(choices(m.tasks[0], m).map(c => [c.ask, c.to, c.on]), [['move', 'Later', false], ['move', 'Ideas', false], ['move', 'In progress', true], ['move', 'Waiting', false], ['move', 'Done', false]]);
+  assert.deepEqual(choices(m.tasks[1], m).map(c => [c.ask, c.on]), [['reopen', true], ['done', false]]);
+  assert.deepEqual([again({ card: 'a' }, m), again({ card: null }, m)], [['move', { to: 'Later' }], ['reopen']]);
+  // A board without a column for what is closed.
+  const bare = model({ ...look, board: { columns: look.board.columns.slice(0, 3) } });
+  assert.deepEqual(choices(bare.tasks[0], bare).at(-1).ask, 'done');
 });
 test('a text is cut at its headings', () => {
   const text = ['Before [it][1].', '## Why `so`', 'a', '```sh', '# not a heading', '```', '### [How](https://x.y) ##', 'b [c][1]', '', '[1]: https://a.b'].join('\n');

@@ -105,6 +105,7 @@ fn main() {
             done(json!({ "x": { "clientMutationId": null }, "ok": true }));
         }
         "Close" | "Reopen" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["state"] = if name == "Close" { "CLOSED" } else { "OPEN" }.into(); s["issues"][i]["why"] = v["why"].clone(); done(json!({ "ok": true })); }
+        "Delete" => { let i = by(&v["issue"]).unwrap(); let url = all[i]["url"].clone(); let l = s["issues"].as_array_mut().unwrap(); l.remove(i); for x in l.iter_mut().filter(|x| x["parent"] == url) { x["parent"] = Value::Null; } done(json!({ "ok": true })); }
         "Comment" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["comments"].as_array_mut().unwrap().push(json!(["ann", now, v["body"]])); done(json!({ "ok": true })); }
         "NewBoard" => {
             s["board"] = json!({ "title": v["title"], "url": "https://github.com/users/ann/projects/2", "options": [{ "id": "o1", "name": "Todo", "color": "GREEN" }, { "id": "o2", "name": "In Progress", "color": "YELLOW" }, { "id": "o3", "name": "Done", "color": "PURPLE" }] });

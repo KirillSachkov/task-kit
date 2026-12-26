@@ -55,6 +55,8 @@ The column “waiting” is the one signal they watch, so it means exactly this:
 
 This is about the task itself. A subtask is closed the way the project does it, and when the last one is closed, look at the whole result before you call the person.
 
+The person also moves, closes and deletes tasks by hand: take the state `task-kit` prints now, not the one from earlier in the talk. To get rid of a task you close it with `--dropped`; deleting is their press in the window.
+
 After an error look with `task-kit show` before you repeat: the first try may have gone through.
 
 ## The rest

@@ -127,3 +127,38 @@ export function search(m, words) {
 }
 // What a thread does, in one word: the command `kit threads` says it in its own.
 export const doing = thread => (!thread ? null : thread.state === 'working' || thread.state === 'new' ? 'works' : thread.state === 'asks the user' ? 'asks' : thread.state === 'broke off' ? 'broke' : 'rests');
+
+// Where the person can put a task by hand: [{ ask, to, role, color, name, on }], `ask` and `to` are for the program. A subtask without a card has no column: it is open or done. A name of null is said by the window.
+export function choices(t, m) {
+  if (!t.card && t.parent) return [{ ask: 'reopen', role: 'later', color: SIGN.later, name: null, on: t.open }, { ask: 'done', role: 'done', color: SIGN.done, name: null, on: !t.open }];
+  const all = m.columns.filter(c => c.name !== null).map(({ name, role, color }) => ({ ask: 'move', to: name, role, color, name, on: t.open ? t.column === name : role === 'done' }));
+  return all.some(c => c.role === 'done') ? all : [...all, { ask: 'done', role: 'done', color: SIGN.done, name: null, on: !t.open }];
+}
+// How a closed one is opened again: with a card it goes back among what comes next, for among the closed nobody would look for it.
+export function again(t, m) {
+  const to = t.card && ['next', 'later', 'doing'].map(r => m.columns.find(c => c.role === r)).find(Boolean);
+  return to ? ['move', { to: to.name }] : ['reopen'];
+}
+// What such a press makes of the task: shown at once, while GitHub is still being told.
+export function effect(t, m, ask, { to } = {}) {
+  const end = m.columns.find(c => c.role === 'done')?.name;
+  if (ask === 'delete') return { gone: true };
+  if (ask === 'off') return { card: null, column: null };
+  if (ask === 'reopen') return { open: true };
+  if (ask === 'done' || to === end) return { open: false, ...(t.card || to ? { card: t.card ?? 'new', column: end ?? t.column } : {}) };
+  return { open: true, card: t.card ?? 'new', column: to };
+}
+// The answer to "look" with such presses in it: { address → effect }. The task above counts along.
+export function changed(look, pending) {
+  if (!look.tasks || !pending.size) return look;
+  const above = new Map();
+  const tasks = look.tasks.flatMap(t => {
+    const p = pending.get(t.url);
+    if (!p) return [t];
+    const now = { ...t, ...p };
+    const by = above.get(t.parent) ?? [0, 0];
+    above.set(t.parent, [by[0] + (now.gone ? -!t.open : t.open - now.open), by[1] - (now.gone ? 1 : 0)]);
+    return now.gone ? [] : [now];
+  });
+  return { ...look, tasks: tasks.map(t => (above.has(t.url) ? { ...t, done: t.done + above.get(t.url)[0], total: t.total + above.get(t.url)[1] } : t)) };
+}

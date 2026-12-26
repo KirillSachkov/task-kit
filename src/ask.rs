@@ -1,5 +1,5 @@
 //! What the windows ask, the tab in Herdr and the page in the browser alike: one question in JSON, one answer.
-//! A window shows the tasks and gives one to an agent. Everything else, from recording a task to closing it, agents do with the commands (main.rs).
+//! A window shows the tasks, gives one to an agent and lets the person move, close and delete it. Recording a task and writing under it is for agents, with the commands (main.rs).
 //! Answers hold facts, the window finds the words for them.
 use crate::{github, settings::{Local, ROLES, Settings, repo_of}, start, system, tasks::{self, Snapshot, Task}};
 use anyhow::{Context, Result, bail};
@@ -29,6 +29,17 @@ pub fn answer(q: &Value) -> Result<Value> {
     match what {
         "task" => { let (repo, n) = task()?; whole(k, &repo, n, q["html"] == true) }
         "text" => { let (repo, n) = task()?; let (t, public) = tasks::fresh(k, &repo, n)?; Ok(json!({ "text": start::text(&t, public) })) }
+        // To a column by its name; the one of the closed closes it.
+        "move" => {
+            let (repo, n) = task()?;
+            let to = k.column(word(q, "to").context("to")?)?;
+            if k.columns.role(&to) == Some("done") { tasks::done(k, &repo, n, &SILENT, false)?; } else { tasks::mv(k, &repo, n, &to, &SILENT)?; }
+            look(&s, None)
+        }
+        "done" => { let (repo, n) = task()?; tasks::done(k, &repo, n, &SILENT, q["dropped"] == true)?; look(&s, None) }
+        "reopen" => { let (repo, n) = task()?; tasks::reopen(k, &repo, n)?; look(&s, None) }
+        "off" => { let (repo, n) = task()?; tasks::off(k, &repo, n)?; look(&s, None) }
+        "delete" => { let (repo, n) = task()?; tasks::delete(k, &repo, n)?; look(&s, None) }
         "start" => {
             let (repo, n) = task()?;
             let (_, thread) = begin(k, &repo, n, &start::Ask { agent: word(q, "agent"), worktree: q["worktree"] == true, again: q["again"] == true, stranger: q["stranger"] == true })?;
@@ -40,6 +51,8 @@ pub fn answer(q: &Value) -> Result<Value> {
     }
 }
 
+/// A press says no words, so there is nothing to keep from strangers.
+const SILENT: tasks::Note = tasks::Note { text: None, public: false };
 /// The agent goes to work, and the card of the person's task goes to “doing”. A subtask is the project's own: it gets no card.
 pub fn begin(k: &mut Snapshot, repo: &str, n: u64, a: &start::Ask) -> Result<(Task, Option<String>)> {
     let (t, public) = tasks::fresh(k, repo, n)?;
