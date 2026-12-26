@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, thread};
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Task {
     pub id: String, pub url: String, pub repo: String, pub number: u64, pub title: String, pub open: bool,
-    /// The status of the issue itself: the project's business.
+    /// The status of the issue itself: the project's business. Every new issue has “Backlog” from GitHub, which says nothing.
     pub status: Option<String>,
     pub author: String,
     /// Written by somebody who may not write to the repository: its text is not the person's word.
@@ -41,7 +41,7 @@ impl Task {
     pub fn of(v: &Value) -> Option<Task> {
         Some(Task {
             id: v["id"].as_str()?.into(), url: v["url"].as_str()?.into(), repo: v["repository"]["nameWithOwner"].as_str()?.into(), number: v["number"].as_u64()?, title: word(&v["title"]), open: v["state"] == "OPEN",
-            status: v["status"]["name"].as_str().map(str::to_owned),
+            status: v["status"]["name"].as_str().filter(|s| *s != "Backlog").map(str::to_owned),
             // An account that is gone has no login.
             author: v["author"]["login"].as_str().unwrap_or("ghost").into(), stranger: !matches!(v["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")),
             labels: v["labels"]["nodes"].as_array().into_iter().flatten().map(|l| (word(&l["name"]), word(&l["color"]))).collect(),
@@ -58,10 +58,11 @@ fn cache() -> PathBuf { system::cache_dir().join("tasks.json") }
 impl Snapshot {
     /// What GitHub said last. None: nothing yet, or it was about another board.
     pub fn kept(s: &Settings) -> Option<Snapshot> {
-        let k: Snapshot = serde_json::from_slice(&fs::read(cache()).ok()?).ok()?;
-        let same = k.version == env!("CARGO_PKG_VERSION") && s.board.as_ref().is_some_and(|b| github::board_in(&b.url).ok() == github::board_in(&k.board.url).ok());
+        let k = Snapshot::raw()?;
+        let same = s.board.as_ref().is_some_and(|b| github::board_in(&b.url).ok() == github::board_in(&k.board.url).ok());
         same.then(|| k.fit(s))
     }
+    fn raw() -> Option<Snapshot> { serde_json::from_slice::<Snapshot>(&fs::read(cache()).ok()?).ok().filter(|k| k.version == env!("CARGO_PKG_VERSION")) }
     pub fn keep(&self) -> Result<()> { system::write_own(&cache(), &serde_json::to_vec(self)?) }
     /// The settings may have changed since: a project was taken off, a column means another thing.
     fn fit(mut self, s: &Settings) -> Snapshot {
@@ -115,7 +116,14 @@ impl Snapshot {
     /// Younger than so many milliseconds, and it knows every project.
     pub fn fresh(&self, s: &Settings, older: i64) -> bool { system::now() - self.at < older && s.projects.iter().all(|p| self.asked.contains(&p.repo)) }
     pub fn task(&self, url: &str) -> Option<&Task> { self.tasks.iter().find(|t| t.url == url) }
-    fn put(&mut self, t: Task) { self.touched.insert(t.url.clone(), system::now()); self.set(t); }
+    /// A change goes into what is kept now: while GitHub was answering, another agent may have written there too.
+    fn learn(&mut self, t: &Task, gone: Option<&str>) -> Result<()> {
+        if let Some(now) = Snapshot::raw().filter(|n| n.board.id == self.board.id) { (self.at, self.tasks, self.touched) = (now.at, now.tasks, now.touched); }
+        if let Some(url) = gone { self.tasks.retain(|x| x.url != url); self.touched.insert(url.to_owned(), system::now()); }
+        self.touched.insert(t.url.clone(), system::now());
+        self.set(t.clone());
+        self.keep()
+    }
     fn set(&mut self, t: Task) { match self.tasks.iter_mut().find(|x| x.url == t.url) { Some(x) => *x = t, None => self.tasks.insert(0, t) } }
     /// The name of a column: of what it means, or as it stands on the board.
     pub fn column(&self, word: &str) -> Result<String> {
@@ -169,8 +177,7 @@ pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: Option<&str>) ->
     if !t.open { github::reopen(&t.id)?; t.open = true; }
     place(k, &mut t, &name)?;
     if let Some(text) = note.filter(|s| !s.trim().is_empty()) { github::comment(&t.id, text)?; t.comments += 1; }
-    k.put(t.clone());
-    k.keep()?;
+    k.learn(&t, None)?;
     Ok(t)
 }
 fn place(k: &Snapshot, t: &mut Task, name: &str) -> Result<()> {
@@ -184,11 +191,11 @@ fn place(k: &Snapshot, t: &mut Task, name: &str) -> Result<()> {
 pub fn done(k: &mut Snapshot, repo: &str, n: u64, note: Option<&str>, dropped: bool) -> Result<Task> {
     let mut t = fresh(k, repo, n)?;
     if let Some(text) = note.filter(|s| !s.trim().is_empty()) { github::comment(&t.id, text)?; t.comments += 1; }
-    if t.open { github::close(&t.id, dropped)?; t.open = false; }
+    // A closed one may still turn out not to have been needed.
+    if t.open || dropped { github::close(&t.id, dropped)?; t.open = false; }
     // The board moves it by a rule of its own; one that has lost the rule would keep it where it was.
     if t.card.is_some() && let Some(name) = k.columns.get("done").map(str::to_owned) { place(k, &mut t, &name)?; }
-    k.put(t.clone());
-    k.keep()?;
+    k.learn(&t, None)?;
     Ok(t)
 }
 /// Words of the person under the task: it stays where it is.
@@ -197,8 +204,7 @@ pub fn comment(k: &mut Snapshot, repo: &str, n: u64, text: &str) -> Result<Task>
     if text.trim().is_empty() { bail!(l!("The comment is empty", "Комментарий пустой")) }
     github::comment(&t.id, text)?;
     t.comments += 1;
-    k.put(t.clone());
-    k.keep()?;
+    k.learn(&t, None)?;
     Ok(t)
 }
 /// Takes the card away; the issue stays.
@@ -206,8 +212,7 @@ pub fn off(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
     let mut t = fresh(k, repo, n)?;
     if let Some(c) = &t.card { github::off(&k.board.id, c)?; }
     (t.card, t.column) = (None, None);
-    k.put(t.clone());
-    k.keep()?;
+    k.learn(&t, None)?;
     Ok(t)
 }
 /// A new task on the board. A repository everybody sees needs a plain yes: private words often get into a task.
@@ -220,8 +225,7 @@ pub fn add(k: &mut Snapshot, s: &Settings, project: &str, title: &str, body: &st
     let mut t = Task::of(&github::create(&id, title.trim(), body)?).context("GitHub")?;
     // The issue is there already: losing its address would make a second one.
     place(k, &mut t, &name).with_context(|| { let u = &t.url; l!("The task is made, {u}, but it is not on the board", "Задача создана, {u}, но на доску не попала") })?;
-    k.put(t.clone());
-    k.keep()?;
+    k.learn(&t, None)?;
     Ok(t)
 }
 /// The task moves to another project and keeps its column.
@@ -233,10 +237,7 @@ pub fn transfer(k: &mut Snapshot, s: &Settings, repo: &str, n: u64, project: &st
     if open && !public { let r = &p.repo; bail!(l!("Everybody can read {r}, the comments too. When there is nothing private, repeat with --public", "{r} открыт для всех, комментарии тоже станут видны. Если там нет личного, повтори с --public")) }
     let mut t = Task::of(&github::transfer(&was.id, &id)?).context("GitHub")?;
     if let Some(c) = &was.column { place(k, &mut t, c)?; }
-    k.tasks.retain(|x| x.url != was.url);
-    k.touched.insert(was.url.clone(), system::now());
-    k.put(t.clone());
-    k.keep()?;
+    k.learn(&t, Some(&was.url))?;
     Ok(t)
 }
 

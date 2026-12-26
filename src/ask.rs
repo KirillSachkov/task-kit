@@ -91,8 +91,8 @@ fn whole(k: &Snapshot, repo: &str, n: u64, html: bool) -> Result<Value> {
     let said = |b: &Value| { let b = b.as_str().unwrap_or(""); if html { draw(b) } else { plain(b) } };
     Ok(json!({
         "task": t, "public": v["public"], "body": said(&v["body"]),
-        "comments": v["comments"]["nodes"].as_array().into_iter().flatten().map(|c| json!({ "author": c["author"]["login"].as_str().unwrap_or("ghost"), "at": c["createdAt"], "url": c["url"], "stranger": !matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")), "text": said(&c["body"]) })).collect::<Vec<_>>(),
-        "earlier": v["comments"]["totalCount"].as_u64().unwrap_or(0).saturating_sub(30),
+        "comments": v["said"]["nodes"].as_array().into_iter().flatten().map(|c| json!({ "author": c["author"]["login"].as_str().unwrap_or("ghost"), "at": c["createdAt"], "url": c["url"], "stranger": !matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")), "text": said(&c["body"]) })).collect::<Vec<_>>(),
+        "earlier": v["said"]["totalCount"].as_u64().unwrap_or(0).saturating_sub(30),
         "under": v["subIssues"]["nodes"].as_array().into_iter().flatten().filter_map(Task::of).collect::<Vec<_>>(),
     }))
 }

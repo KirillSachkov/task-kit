@@ -75,7 +75,7 @@ const live = thread => {
 };
 const bar = t => t.total > 0 && el('span', {}, el('span.bar', {}, el('b', { style: `width:${(100 * t.done) / t.total}%` })), `${t.done}/${t.total}`);
 const labels = (t, most) => [...t.labels.slice(0, most).map(([name, color]) => el('span', {}, dot(/^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'var(--dim)'), name)), t.labels.length > most && el('span', {}, `+${t.labels.length - most}`)];
-const facts = (t, { place = true, column = false } = {}) => el('div.facts', {}, el('span', {}, place ? t.place.split('/').at(-1) : `#${t.number}`), column && (t.column || !t.open) && el('span', {}, t.open ? t.column : L('closed', 'закрыта')), !place && t.status && t.status !== 'Backlog' && el('span', {}, t.status), t.stranger && el('span.stranger', {}, L(`by ${t.author}`, `от ${t.author}`)), bar(t), labels(t, 2), el('span.late', {}, live(state.threads[t.url]) ?? when(t.at)));
+const facts = (t, { place = true, column = false } = {}) => el('div.facts', {}, el('span', {}, place ? t.place.split('/').at(-1) : `#${t.number}`), column && (t.column || !t.open) && el('span', {}, t.open ? t.column : L('closed', 'закрыта')), !place && t.status && el('span', {}, t.status), t.stranger && el('span.stranger', {}, L(`by ${t.author}`, `от ${t.author}`)), bar(t), labels(t, 2), el('span.late', {}, live(state.threads[t.url]) ?? when(t.at)));
 const at = url => (url ? `#/task/${encodeURIComponent(url)}` : '#/');
 const go = url => () => (location.hash = at(url));
 

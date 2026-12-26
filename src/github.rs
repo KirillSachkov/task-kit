@@ -14,11 +14,23 @@ const BOARD: &str = "id title url public field(name:\"Status\"){... on ProjectV2
 pub fn ask(name: &str, query: &str, values: Value) -> Result<(Value, Vec<Value>)> {
     let program = system::find(&std::env::var("TASK_KIT_GH").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "gh".into()))
         .with_context(|| l!("The program gh of GitHub is needed: https://cli.github.com, then gh auth login -s project", "Нужна программа gh от GitHub: https://cli.github.com, затем gh auth login -s project"))?;
+    let body = json!({ "operationName": name, "query": query, "variables": values }).to_string();
+    // A connection that was never made has changed nothing: one more try is safe.
+    let mut again = true;
+    loop {
+        let (v, said) = send(&program, &body)?;
+        let low = said.to_lowercase();
+        if again && v.is_null() && ["error connecting", "no such host", "dial tcp", "connection refused", "network is unreachable"].iter().any(|w| low.contains(w)) { again = false; std::thread::sleep(std::time::Duration::from_millis(800)); continue }
+        return told(v, said)
+    }
+}
+fn send(program: &std::path::Path, body: &str) -> Result<(Value, String)> {
     let mut c = Command::new(program).args(["api", "graphql", "--input", "-"]).env("GH_PROMPT_DISABLED", "1").env("NO_COLOR", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("gh")?;
-    c.stdin.take().context("gh")?.write_all(json!({ "operationName": name, "query": query, "variables": values }).to_string().as_bytes())?;
+    c.stdin.take().context("gh")?.write_all(body.as_bytes())?;
     let out = c.wait_with_output()?;
-    let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    Ok((serde_json::from_slice(&out.stdout).unwrap_or_default(), String::from_utf8_lossy(&out.stderr).trim().to_owned()))
+}
+fn told(v: Value, said: String) -> Result<(Value, Vec<Value>)> {
     let errors = v["errors"].as_array().cloned().unwrap_or_default();
     // A part of the answer is worth having: one repository may be gone while the others are there.
     if v["data"].as_object().is_some_and(|d| d.values().any(|x| !x.is_null())) { return Ok((v["data"].clone(), errors)) }
@@ -26,7 +38,7 @@ pub fn ask(name: &str, query: &str, values: Value) -> Result<(Value, Vec<Value>)
     let low = why.to_lowercase();
     if low.contains("gh auth login") || low.contains("bad credentials") || low.contains("http 401") { bail!(l!("GitHub does not know you here. Run: gh auth login -s project", "GitHub не узнаёт тебя на этом компьютере. Запусти: gh auth login -s project")) }
     if low.contains("required scopes") || low.contains("insufficient_scopes") { bail!(l!("gh may not see boards yet. Run: gh auth refresh -s project", "gh ещё не может работать с досками. Запусти: gh auth refresh -s project")) }
-    if low.contains("error connecting") || low.contains("no such host") || low.contains("dial tcp") || low.contains("timeout") { bail!(l!("GitHub does not answer: is there a network?", "GitHub не отвечает. Есть ли интернет?")) }
+    if low.contains("error connecting") || low.contains("no such host") || low.contains("dial tcp") || low.contains("timeout") { bail!(l!("GitHub does not answer: {why}", "GitHub не отвечает: {why}")) }
     bail!("GitHub: {}", if why.is_empty() { "gh".into() } else { why })
 }
 /// A change either happens whole or is an error.
@@ -96,7 +108,7 @@ pub fn issues(repos: &[&str], closed: bool) -> Vec<Result<Repo>> {
 /// One issue whole: its text, the last comments, what is under it.
 pub fn issue(repo: &str, number: u64, board: Option<&str>) -> Result<Value> {
     let (owner, name) = two(repo)?;
-    let q = format!("query Issue($owner:String!,$name:String!,$number:Int!){{repository(owner:$owner,name:$name){{visibility issue(number:$number){{{ISSUE} body stateReason subIssues(first:100){{nodes{{{ISSUE}}}}} comments(last:30){{totalCount nodes{{author{{login}} authorAssociation createdAt body url}}}} projectItems(first:20){{nodes{{id isArchived project{{id}} {COLUMN}}}}}}}}}}}");
+    let q = format!("query Issue($owner:String!,$name:String!,$number:Int!){{repository(owner:$owner,name:$name){{visibility issue(number:$number){{{ISSUE} body stateReason subIssues(first:100){{nodes{{{ISSUE}}}}} said:comments(last:30){{totalCount nodes{{author{{login}} authorAssociation createdAt body url}}}} projectItems(first:20){{nodes{{id isArchived project{{id}} {COLUMN}}}}}}}}}}}");
     let (v, errors) = ask("Issue", &q, json!({ "owner": owner, "name": name, "number": number }))?;
     let mut i = v["repository"]["issue"].clone();
     if i.is_null() { bail!("GitHub: {}", errors.first().and_then(|e| e["message"].as_str()).unwrap_or(repo)) }

@@ -27,6 +27,8 @@ fn main() {
     std::io::stdin().read_to_string(&mut q).unwrap();
     let q: Value = serde_json::from_str(&q).unwrap();
     let (name, v, text) = (q["operationName"].as_str().unwrap().to_owned(), q["variables"].clone(), q["query"].as_str().unwrap().to_owned());
+    // GitHub refuses one field with different words in one place; so does this.
+    if text.contains(" comments(") && text.contains("comments{") { fail("Field 'comments' has an argument conflict") }
     if env::var("FAKE_GH_FAIL").is_ok_and(|f| f == name) { fail("it was told to fail") }
     if let Some(ms) = env::var("FAKE_GH_SLOW").ok().and_then(|m| m.parse().ok()) { std::thread::sleep(std::time::Duration::from_millis(ms)); }
     let all = s["issues"].as_array().unwrap().clone();
@@ -67,7 +69,7 @@ fn main() {
             i["body"] = x["body"].clone();
             i["subIssues"] = json!({ "nodes": all.iter().filter(|k| k["parent"] == x["url"]).map(|k| issue(k, &all)).collect::<Vec<_>>() });
             let said: Vec<Value> = x["comments"].as_array().into_iter().flatten().map(|c| json!({ "author": { "login": c[0] }, "authorAssociation": if c[0] == "ann" { "OWNER" } else { "NONE" }, "createdAt": c[1], "body": c[2], "url": x["url"] })).collect();
-            i["comments"] = json!({ "totalCount": said.len(), "nodes": said });
+            i["said"] = json!({ "totalCount": said.len(), "nodes": said });
             i["projectItems"] = json!({ "nodes": if x["card"] == true { vec![card(x)] } else { vec![] } });
             let public = s["repos"].as_array().unwrap().iter().any(|r| r["name"] == repo.as_str() && r["public"] == true);
             return done(json!({ "repository": { "visibility": if public { "PUBLIC" } else { "PRIVATE" }, "issue": i } }))

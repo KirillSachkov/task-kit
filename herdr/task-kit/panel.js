@@ -130,7 +130,7 @@ export class Panel {
     const facts = [
       ...(project ? [div().flex_none().child(x.place.split('/').at(-1))] : [div().flex_none().child(`#${x.number}`)]),
       ...(column && (x.column || !x.open) ? [div().flex_none().child(x.open ? x.column : L('closed', 'закрыта'))] : []),
-      ...(!project && x.status && x.status !== 'Backlog' ? [div().flex_none().child(x.status)] : []),
+      ...(!project && x.status ? [div().flex_none().child(x.status)] : []),
       ...(x.stranger ? [div().flex_none().text_color(t.working).child(L(`by ${x.author}`, `от ${x.author}`))] : []),
       ...(x.total ? [progress(t, x)] : []),
       ...labels(t, x.labels, 2),

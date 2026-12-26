@@ -175,6 +175,19 @@ fn a_new_project_is_asked_for_though_the_rest_is_fresh() {
     assert_eq!(p.seen(&url("shop", 16))["open"], true);
 }
 #[test]
+fn two_agents_at_once_lose_nothing() {
+    let p = Place::ready();
+    // One reads what is kept, waits for GitHub, and meanwhile another writes.
+    let mut slow = p.command(&["move", "home#7", "doing"]).env("FAKE_GH_SLOW", "400").stdout(std::process::Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let before: Value = serde_json::from_slice(&fs::read(p.at("cache/tasks.json")).unwrap()).unwrap();
+    let mut other = before.clone();
+    other["tasks"].as_array_mut().unwrap().iter_mut().find(|t| t["number"] == 20).unwrap()["title"] = "Told by another".into();
+    fs::write(p.at("cache/tasks.json"), other.to_string()).unwrap();
+    slow.wait().unwrap();
+    assert_eq!((p.seen(&url("shop", 20))["title"].clone(), p.seen(&url("home", 7))["column"].clone()), (json!("Told by another"), json!("In progress")));
+}
+#[test]
 fn check_names_what_disagrees() {
     let p = Place::ready();
     assert!(p.ok(&["check"]).contains("agree"));
