@@ -1,0 +1,58 @@
+// What the tab is made of.
+import { div, svg } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import { shared } from 'herdr';
+import { doing, tint } from './model.js';
+import { dark } from './store.js';
+import { stateText } from './words.js';
+
+const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload'];
+export const FONT = () => shared('kit.font')?.ui ?? 'Geist';
+export const icon = (name, size = 14, color) => {
+  const el = svg(`mods/${OURS.includes(name) ? 'task-kit' : 'workspace-chrome'}/${name}.svg`).size(size).flex_none();
+  return color ? el.text_color(color) : el;
+};
+export const spinner = (size = 13) => icon('comet', size).spin(1300);
+// The press must not go on to what stands under the button.
+export const still = el => el.on_mouse_down('left', (_e, cx) => cx.stop_propagation());
+export const pressed = press => (_e, cx) => {
+  cx.stop_propagation();
+  press(cx);
+  cx.notify();
+};
+export const dot = (color, size = 8) => div().size(size).flex_none().rounded(size / 2).bg(color);
+
+export const iconButton = (t, id, glyph, label, press, { size = 14, on = false } = {}) =>
+  still(h_flex().id(id).size(28).flex_none().items_center().justify_center().rounded(6).text_color(on ? t.foreground : t.dim).cursor_pointer()).when(on, x => x.bg(t.selected))
+    .hover(s => s.bg(t.hover).text_color(t.foreground)).active(s => s.opacity(0.6))
+    .tooltip(label).accessibility_label(label).on_click(pressed(press)).child(typeof glyph === 'string' ? icon(glyph, size) : glyph);
+export const button = (t, id, label, press, { main = false, glyph = null, busy = false, off = false } = {}) =>
+  still(h_flex().id(id).h(30).px(11).gap(6).flex_none().items_center().rounded(7).text_size(12.5).border_1().cursor_pointer())
+    .border_color(main ? t.solid : t.border).text_color(main ? t.solid_foreground : t.foreground).when(main, x => x.bg(t.solid).font_medium())
+    .hover(s => (main ? s.opacity(0.86) : s.bg(t.hover))).active(s => s.opacity(0.65)).when(!busy && !off, x => x.on_click(pressed(press))).when(busy || off, x => x.opacity(0.5))
+    .children(busy ? [spinner(13)] : glyph ? [icon(glyph, 13)] : []).child(label);
+// One of several: the chosen one is filled.
+export const pill = (t, id, label, on, press, { color = null, side = null } = {}) =>
+  still(h_flex().id(id).h(26).px(9).gap(6).flex_none().items_center().rounded(13).text_size(12.5).border_1().cursor_pointer())
+    .border_color(on ? t.muted : t.border).text_color(on ? t.foreground : t.muted).when(on, x => x.bg(t.selected).font_medium())
+    .hover(s => s.bg(t.hover).text_color(t.foreground)).active(s => s.opacity(0.65)).on_click(pressed(press))
+    .children(color ? [dot(color, 7)] : []).child(label).children(side === null ? [] : [div().text_color(t.dim).font_normal().child(String(side))]);
+export const tab = (t, id, label, on, press) =>
+  still(h_flex().id(id).h(36).gap(5).min_w(0).items_center().border_b(2).border_color(on ? t.foreground : '#00000000').text_color(on ? t.foreground : t.muted).cursor_pointer()).when(on, x => x.font_medium())
+    .hover(s => s.text_color(t.foreground)).on_click(pressed(press)).child(div().min_w(0).truncate().child(label));
+export const empty = (t, text) => div().px(16).py(12).text_size(12.5).line_height('19px').text_color(t.dim).child(text);
+export const caption = (t, text) => h_flex().h(34).pl(16).pr(12).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(text.toUpperCase()));
+export const plain = (t, id, name, press, mark = null) => h_flex().id(id).min_h(30).mx(6).px(10).gap(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(press)).children(mark ? [mark] : []).child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(name));
+
+const LIVE = { works: ['#4493f8', '#0969da'], asks: ['#d29922', '#9a6700'], broke: ['#f85149', '#cf222e'], rests: ['#3fb950', '#1a7f37'] };
+export const liveColor = s => LIVE[s][dark() ? 0 : 1];
+export const live = (t, thread, words = true) => {
+  const s = doing(thread);
+  const c = liveColor(s);
+  return h_flex().flex_none().gap(5).items_center().text_size(12).text_color(c).child(s === 'works' ? spinner(12) : dot(c, 7)).children(words ? [stateText(s)] : []);
+};
+export const labels = (t, list, most = 3) => [...list.slice(0, most).map(([name, color]) => h_flex().flex_none().max_w(150).gap(4).items_center().child(dot(color ? `#${color}` : t.dim, 6)).child(div().min_w(0).truncate().child(name))), ...(list.length > most ? [div().flex_none().child(`+${list.length - most}`)] : [])];
+export const progress = (t, task) => h_flex().flex_none().gap(5).items_center().child(h_flex().w(34).h(4).rounded(2).bg(t.selected).child(div().h(4).rounded(2).bg(tint('GREEN', dark())).w(34 * (task.done / task.total)))).child(`${task.done}/${task.total}`);
+// The shape of what is still being read.
+export const bones = (t, n) =>
+  v_flex().loop('opacity', { from: 0.45, to: 1, period: 1200 }).children(Array.from({ length: n }, (_, i) => v_flex().h(46).px(16).gap(7).justify_center().child(div().w([230, 280, 190, 250][i % 4]).h(9).rounded(4).bg(t.selected)).child(div().w(90).h(7).rounded(4).bg(t.hover))));

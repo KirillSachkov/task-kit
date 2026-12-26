@@ -1,0 +1,199 @@
+// The tab: what is on the board, what waits for the person first, and the open issues of one project; a task to read and to give to an agent.
+// It changes nothing itself: agents record, move and close tasks, so a wish goes to the chat as words.
+import { div } from 'gpui-kit';
+import { h_flex, v_flex, Input, InputState, ScrollHandle, Scrollbar } from 'gpui-base';
+import { checking, layout, nextCommand, run, theme, window } from 'herdr';
+import { Detail } from './detail.js';
+import { ago, filters, issues, search, sections, tint } from './model.js';
+import { bones, button, dot, empty, FONT, icon, iconButton, labels, live, pill, plain, pressed, progress, spinner, tab } from './parts.js';
+import { browse, dark, keepFresh, look, SELF, store, sync, tell, watch } from './store.js';
+import { agoText, L } from './words.js';
+
+// Rows of a list drawn before the person asks for more.
+const PAGE = 120;
+
+const node = (id, n = layout()) => (n?.id === id ? n : (n?.children ?? []).map(c => node(id, c)).find(Boolean));
+const shown = () => window()?.active !== false && window()?.visible !== false && !node('panel')?.hidden && node('panel-body')?.active === SELF;
+
+export class Panel {
+  constructor(cx) {
+    this.cx = cx;
+    this.list = ScrollHandle.new();
+    // only: the project the board is narrowed to. repo: the one whose issues are on screen, null follows the thread. closed: sections folded away.
+    Object.assign(this, { tab: 'mine', only: null, repo: null, choosing: false, limit: PAGE });
+    this.open = new Set();
+    this.closed = new Set(['done']);
+    this.words = InputState.new({ placeholder: L('Search the tasks', 'Поиск по задачам') });
+    this.words.on('change', (_e, cx) => {
+      this.top();
+      cx.notify();
+    });
+    this.detail = new Detail(cx);
+    if (checking()) return;
+    cx.spawn(() => look());
+    keepFresh(cx, shown);
+    cx.spawn(async cx => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c === 'close') run('layout.hide', { id: 'panel' });
+        if (c === 'find') {
+          this.detail.close();
+          this.words.focus();
+          cx.notify();
+        }
+      }
+    });
+  }
+  top() {
+    this.limit = PAGE;
+    this.list.scroll_to_item(0);
+  }
+
+  draw() {
+    watch();
+    const t = theme();
+    const { m } = store;
+    const el = v_flex().id('tk').size_full().min_h(0).text_size(13).text_color(t.foreground).font_family(FONT()).key_context('TaskKit').on_key_down((e, cx) => {
+      if (e.key !== 'escape') return;
+      if (this.detail.url) this.detail.back();
+      else if (this.choosing) this.choosing = false;
+      else if (this.words.value()) this.words.set_value('');
+      else return;
+      cx.stop_propagation();
+      cx.notify();
+    });
+    if (m && this.detail.url) return el.child(this.detail.draw(t));
+    return el.child(this.head(t, m)).children(m ? [this.field(t), this.words.value().trim() ? div().h(1).flex_none().bg(t.border) : this.tabs(t, m)] : [])
+      .children(store.error && m ? [this.trouble(t, store.error)] : []).child(this.body(t, m));
+  }
+  trouble(t, text) {
+    return h_flex().flex_none().px(16).py(8).gap(8).items_start().border_b(1).border_color(t.border).text_size(12.5).line_height('18px').child(div().pt(5).child(dot(t.ansi1, 7))).child(div().flex_1().min_w(0).child(text));
+  }
+  head(t, m) {
+    return h_flex().h(44).flex_none().pl(16).pr(8).gap(2).items_center()
+      .child(h_flex().flex_1().min_w(0).gap(8).items_center().child(icon('board', 16)).child(div().min_w(0).truncate().text_size(14).font_semibold().child(m?.board.title ?? L('Tasks', 'Задачи'))))
+      .children(m ? [
+        iconButton(t, 'tk-sync', store.busy ? spinner(14) : 'reload', `${L('Ask GitHub', 'Обновить с GitHub')} · ${agoText(ago(m.at))}`, () => sync()),
+        iconButton(t, 'tk-browser', 'globe', L('Open in the browser', 'Открыть в браузере'), () => browse()),
+      ] : []);
+  }
+  field(t) {
+    return h_flex().flex_none().h(32).mx(12).mb(6).px(9).gap(7).items_center().rounded(8).border_1().border_color(t.input)
+      .child(icon('search', 14, t.dim)).child(div().flex_1().min_w(0).child(Input.new(this.words)))
+      .children(this.words.value() ? [iconButton(t, 'tk-clear', 'x', L('Clear', 'Очистить'), () => this.words.set_value(''), { size: 12 })] : []);
+  }
+  // The repository on the second tab: chosen by hand, or the one of the thread on screen.
+  where(m) {
+    return this.repo ?? store.here?.repo ?? m.projects[0]?.repo ?? null;
+  }
+  tabs(t, m) {
+    const go = id => () => {
+      this.choosing = id === 'project' && this.tab === 'project' ? !this.choosing : false;
+      this.tab = id;
+      this.top();
+    };
+    const repo = this.where(m);
+    const name = m.projects.find(p => p.repo.toLowerCase() === repo?.toLowerCase())?.name ?? repo?.split('/')[1];
+    return h_flex().h(37).flex_none().px(16).gap(16).items_end().border_b(1).border_color(t.border)
+      .child(tab(t, 'tk-mine', L('Board', 'Доска'), this.tab === 'mine', go('mine')))
+      .children(repo ? [tab(t, 'tk-project', name, this.tab === 'project', go('project')).child(icon('chevron-down', 12, t.dim))] : []);
+  }
+  body(t, m) {
+    let items;
+    if (!m) items = this.start(t);
+    else if (this.words.value().trim()) items = this.found(t, m);
+    else if (this.tab === 'mine') items = this.mine(t, m);
+    else items = this.choosing ? this.projects(t, m) : this.project(t, m);
+    return div().flex_1().min_h(0).relative()
+      .child(v_flex().id(`tk-body-${this.tab}`).absolute().inset_0().overflow_y_scroll().track_scroll(this.list).pt(4).pb(16).children(items.map(x => div().w_full().flex_none().child(x))))
+      .child(Scrollbar.vertical(`tk-body-${this.tab}`).absolute().inset_0());
+  }
+  most(t, list, row) {
+    return [...list.slice(0, this.limit).map(row), ...(list.length > this.limit ? [plain(t, 'tk-more', L(`Show ${list.length - this.limit} more`, `Показать ещё ${list.length - this.limit}`), () => (this.limit += PAGE * 2))] : [])];
+  }
+
+  // Before the first tasks: no board yet, or GitHub is being asked for the first time.
+  start(t) {
+    const { look: a, error, busy } = store;
+    if (busy || (!a && !error)) return [div().h(6), bones(t, 6)];
+    if (a?.none !== 'board') return [empty(t, error ?? L('GitHub has not answered yet.', 'GitHub ещё не ответил.')), h_flex().px(16).child(button(t, 'tk-again', L('Ask again', 'Спросить ещё раз'), () => sync()))];
+    return [
+      empty(t, L('Your tasks from all projects stand on one board of GitHub Projects. An agent sets it up: it takes the board you have or makes a new private one, and adds your projects.', 'Задачи из всех проектов собираются на одной доске GitHub Projects. Её настроит агент: возьмёт готовую или создаст новую, закрытую, и добавит твои проекты.')),
+      h_flex().px(16).child(button(t, 'tk-setup', L('Ask in the chat', 'Попросить в чате'), () => tell(L('Set my tasks up with task-kit ', 'Настрой мои задачи через task-kit ')), { main: true, glyph: 'square-pen' })),
+    ];
+  }
+
+  // --- A task in a list
+
+  row(t, x, { depth = 0, fold = null, column = false, project = true } = {}) {
+    const thread = store.threads[x.url];
+    const facts = [
+      ...(project ? [div().flex_none().child(x.place.split('/').at(-1))] : [div().flex_none().child(`#${x.number}`)]),
+      ...(column && (x.column || !x.open) ? [div().flex_none().child(x.open ? x.column : L('closed', 'закрыта'))] : []),
+      ...(!project && x.status && x.status !== 'Backlog' ? [div().flex_none().child(x.status)] : []),
+      ...(x.stranger ? [div().flex_none().text_color(t.working).child(L(`by ${x.author}`, `от ${x.author}`))] : []),
+      ...(x.total ? [progress(t, x)] : []),
+      ...labels(t, x.labels, 2),
+    ];
+    return h_flex().id(`tk-${x.id}`).mx(6).pl(10 + depth * 16).pr(10).py(7).gap(8).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).active(s => s.bg(t.selected)).on_click(pressed(() => this.detail.open(x.url)))
+      .children(fold ? [fold] : [])
+      .child(v_flex().flex_1().min_w(0).gap(3).child(div().w_full().max_h(38).overflow_hidden().line_height('19px').when(!x.open, d => d.text_color(t.muted)).child(x.title))
+        .child(h_flex().w_full().h(17).gap(9).items_center().overflow_hidden().text_size(12).text_color(t.muted).children(facts)))
+      .child(h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(thread ? live(t, thread) : agoText(ago(x.at))));
+  }
+  mine(t, m) {
+    const all = filters(m);
+    if (this.only && !all.some(p => p.name === this.only)) this.only = null;
+    const narrow = name => () => {
+      this.only = this.only === name ? null : name;
+      this.top();
+    };
+    const out = all.length > 1 ? [h_flex().w_full().flex_wrap().px(14).pt(6).pb(4).gap(6).children(all.map(p => pill(t, `tk-f-${p.name}`, p.name, this.only === p.name, narrow(p.name), { side: p.n })))] : [];
+    for (const c of sections(m, this.only)) {
+      const id = c.role ?? c.name ?? '';
+      const folded = this.closed.has(id);
+      out.push(h_flex().id(`tk-s-${id}`).h(34).mx(6).px(10).mt(4).gap(8).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => (folded ? this.closed.delete(id) : this.closed.add(id))))
+        .child(dot(tint(c.color, dark()), 8)).child(div().min_w(0).truncate().font_semibold().child(c.name ?? L('Without a column', 'Без колонки'))).child(div().flex_none().text_color(t.dim).child(String(c.tasks.length)))
+        .child(div().flex_1()).child(icon(folded ? 'chevron-right' : 'chevron-down', 12, t.dim)));
+      if (folded) continue;
+      if (!c.tasks.length) out.push(empty(t, L('Nothing needs you now.', 'Сейчас ничего не ждёт.')).pt(2).pl(32));
+      out.push(...c.tasks.slice(0, this.limit).map(x => this.row(t, x)));
+    }
+    if (!all.length && out.length < 3) out.push(empty(t, L('The board is empty. Tell an agent what has to be done, and it records the task.', 'На доске пусто. Скажи агенту, что нужно сделать, и он запишет задачу.')));
+    for (const [repo, why] of m.failed) out.push(empty(t, L(`${repo} did not answer: ${why}`, `${repo} не отвечает: ${why}`)));
+    return out;
+  }
+  projects(t, m) {
+    const go = repo => () => {
+      Object.assign(this, { repo, choosing: false });
+      this.top();
+    };
+    const here = store.here?.repo;
+    return [
+      ...m.projects.map(p => {
+        const n = m.tasks.filter(x => x.open && x.repo.toLowerCase() === p.repo.toLowerCase()).length;
+        return h_flex().id(`tk-p-${p.repo}`).min_h(42).mx(6).px(10).py(5).gap(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(go(p.repo)))
+          .child(v_flex().flex_1().min_w(0).gap(1).child(h_flex().gap(7).items_center().child(div().min_w(0).truncate().child(p.name)).children(p.repo === here ? [div().flex_none().text_size(12).text_color(t.dim).child(L('this thread', 'этот тред'))] : [])).children(p.what ? [div().w_full().truncate().text_size(12).text_color(t.muted).child(p.what)] : []))
+          .child(div().flex_none().text_size(12).text_color(t.dim).child(String(n)));
+      }),
+      plain(t, 'tk-p-add', L('Ask an agent to add a project', 'Попросить агента добавить проект'), () => tell(L('Add a project to my tasks: ', 'Добавь в мои задачи проект: ')), icon('plus', 13, t.muted)),
+    ];
+  }
+  project(t, m) {
+    const repo = this.where(m);
+    if (!m.projects.some(p => p.repo.toLowerCase() === repo.toLowerCase())) return [
+      empty(t, L(`${repo} is not among your projects yet: its tasks are not asked for.`, `${repo} ещё нет среди проектов, поэтому его задачи не запрашиваются.`)),
+      h_flex().px(16).child(button(t, 'tk-join', L('Ask in the chat', 'Попросить в чате'), () => tell(L(`Add this project to my tasks: ${repo} `, `Добавь этот проект в мои задачи: ${repo} `)), { glyph: 'square-pen' })),
+    ];
+    const list = issues(m, repo, this.open);
+    if (!list.length) return [empty(t, L('No open issues.', 'Открытых задач нет.'))];
+    return this.most(t, list, ({ task: x, depth, kids, open }) => this.row(t, x, {
+      depth, project: false, column: true,
+      fold: kids ? iconButton(t, `tk-o-${x.id}`, open ? 'chevron-down' : 'chevron-right', L('Subtasks', 'Подзадачи'), () => (open ? this.open.delete(x.url) : this.open.add(x.url)), { size: 12 }).size(19).ml(-4) : div().w(15).flex_none(),
+    }));
+  }
+  found(t, m) {
+    const list = search(m, this.words.value());
+    return list.length ? this.most(t, list, x => this.row(t, x, { column: true })) : [empty(t, L('Nothing found among open tasks and the board.', 'Среди открытых задач и на доске ничего не нашлось.'))];
+  }
+}

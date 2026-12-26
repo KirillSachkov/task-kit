@@ -1,0 +1,29 @@
+#!/bin/sh
+# The tab in a real window without the person's screen: the bench of herdr-kit (a container with Herdr) with task-kit put into it,
+# and a made-up GitHub (examples/fake-gh.rs) in place of the real one. Needs Docker and a clone of herdr-kit beside this one, or HERDR_KIT=<folder>.
+#   bench/bench up [ru]       the container, the program, made-up tasks
+#   bench/bench push          after an edit in src/ or herdr/
+#   bench/bench do <<'S'      steps with a mouse and keys: bench/steps.sh of herdr-kit; pictures land in its bench/shots/
+#   bench/bench sh '…', log, down
+set -eu
+here="$(cd "$(dirname "$0")/.." && pwd)"; kit="${HERDR_KIT:-$here/../herdr-kit}"; export BENCH="${BENCH:-task-kit-bench}"
+put() { docker run --rm -v task-kit-target:/target:ro rust:1-bookworm cat "/target/release/$1" | docker exec -i "$BENCH" sh -c "mkdir -p ~/.local/bin && cat > /tmp/new && chmod +x /tmp/new && mv -f /tmp/new ~/.local/bin/$2"; }
+push() {
+  docker run --rm --cpus 6 -v "$here":/repo:ro -v task-kit-cargo:/usr/local/cargo/registry -v task-kit-target:/target -e CARGO_TARGET_DIR=/target -w /repo rust:1-bookworm \
+    sh -c 'cargo build --release --locked --bins --examples 2>&1 | grep -E "^(error|warning)|Finished" -A5' >&2
+  put task-kit task-kit; put examples/fake-gh fake-gh
+  docker exec "$BENCH" sh -c 'task-kit stop; task-kit herdr && herdr-app check ~/.config/herdr-app/mods/task-kit'
+}
+case "${1:-}" in
+  up)
+    "$kit/bench/bench" up
+    lang="${2:-en}"; dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+    node "$here/tests/seed.mjs" "$dir/github.json" "$lang"
+    docker exec -i "$BENCH" sh -c 'cat > /root/github.json' < "$dir/github.json"
+    docker exec "$BENCH" sh -c 'mkdir -p ~/.local/bin && printf "#!/bin/sh\nFAKE_GH=/root/github.json FAKE_GH_SLOW=300 exec /root/.local/bin/fake-gh\n" > ~/.local/bin/gh && chmod +x ~/.local/bin/gh
+      for n in home shop site; do mkdir -p ~/work/$n && git -C ~/work/$n init -q && git -C ~/work/$n remote add origin git@github.com:ann/$n.git; done'
+    push
+    docker exec "$BENCH" sh -c "task-kit lang $lang; task-kit board https://github.com/users/ann/projects/1; for n in home shop site; do task-kit project ~/work/\$n; done" ;;
+  push) push ;;
+  *) exec "$kit/bench/bench" "$@" ;;
+esac

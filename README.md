@@ -1,0 +1,68 @@
+# task-kit
+
+English · [Русский](README.ru.md)
+
+**Your tasks from every project on one board, for you and your AI agents.** Tell an agent what has to be done: it finds the project, records the task as a GitHub Issue and puts a card on your board. You see what waits for you, and give a task to an agent with one press.
+
+![The Tasks tab in Herdr](docs/images/tab.png)
+
+## Why
+
+- **One board for all projects.** A task lives in the Issues of its project, its card on a board of GitHub Projects. What waits for you comes first.
+- **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. The windows are for looking and for starting: no forms to fill in.
+- **From a task to a working agent.** In [Herdr](https://github.com/KirillSachkov/herdr-kit) you choose Claude Code, Codex or another agent, and a thread opens in the folder of the project with the task in it.
+- **A project keeps its own ways.** Its statuses, labels, subtasks and boards are shown as they are and never changed.
+- **Nothing between you and GitHub.** One small program in Rust. It asks GitHub through `gh`, so it holds no keys; there is no server, account or telemetry of ours.
+
+## Start
+
+You need [gh](https://cli.github.com), the program of GitHub. **With your agent**, send it this:
+
+```text
+Read https://github.com/KirillSachkov/task-kit/blob/main/INSTALL.md and set up my tasks.
+```
+
+**By hand:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/KirillSachkov/task-kit/main/install.sh | sh     # macOS, Linux
+gh auth login -s project
+task-kit board new                                  # or the address of a board you have
+task-kit project ~/shop --what "the shop itself"    # for every project
+task-kit skill                                      # your agents learn to use it
+```
+
+On Windows the first line is `irm https://raw.githubusercontent.com/KirillSachkov/task-kit/main/install.ps1 | iex`.
+
+## Use
+
+**Say it to your agent, in any project:**
+
+- “Record a task: the basket forgets the goods after signing in.”
+- “What waits for me?”
+- “Take the next task.”
+- “I accept it, close the task.”
+
+**In Herdr:** `task-kit herdr` puts a “Tasks” tab beside Files and Changes, ⌘⇧J (Alt+Shift+J on Linux and Windows). It shows the board and every open Issue of the project whose thread is on screen. A task is given to an agent from there, and leads to its thread while the agent works.
+
+**In the browser:** `task-kit open`, the same with the columns side by side. The page answers only this computer and ends by itself.
+
+![The board in the browser](docs/images/web.en.png)
+
+**In the terminal:** `task-kit` prints the board, `task-kit help` lists everything.
+
+## How it works
+
+Five meanings are enough for the board: later, next, doing, waiting for you, done. Your columns keep their own names; `task-kit column` shows what each means and changes it. A repository everybody can read takes a task only after a plain yes, and an Issue written by a stranger goes to an agent only when you have read it.
+
+The board and the projects are written in one file. Keep it in a repository of your own with `task-kit use <file>`, and your other computers and agents read the same.
+
+Without Herdr `task-kit text <task>` prints the words for an agent, and `config.json` may name a program of your own that starts one: [setup](skill/work-tasks/setup.md#without-herdr). Without the program the skill works through `gh`: [gh.md](skill/work-tasks/gh.md).
+
+## Update, remove
+
+`task-kit upgrade` updates the program, the tab and the skill. `task-kit uninstall` removes them; the tasks and the board stay on GitHub.
+
+## Development
+
+[AGENTS.md](AGENTS.md) says where things are and how they are checked, [docs/decisions.md](docs/decisions.md) why they are so. License: [MIT](LICENSE).

@@ -1,0 +1,287 @@
+//! The program as people and windows meet it, against a made-up GitHub (examples/fake-gh.rs) in folders of its own.
+use serde_json::{Value, json};
+use std::{fs, path::{Path, PathBuf}, process::{Command, Output}, sync::Once};
+
+struct Place { dir: tempfile::TempDir }
+fn fake() -> PathBuf {
+    static ONCE: Once = Once::new();
+    let at = Path::new(env!("CARGO_BIN_EXE_task-kit")).parent().unwrap().join("examples").join(if cfg!(windows) { "fake-gh.exe" } else { "fake-gh" });
+    ONCE.call_once(|| assert!(at.is_file(), "{} – cargo test builds it", at.display()));
+    at
+}
+impl Place {
+    fn new() -> Place {
+        let p = Place { dir: tempfile::tempdir().unwrap() };
+        let seed = Command::new("node").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/seed.mjs")).arg(p.at("github.json")).status().unwrap();
+        assert!(seed.success());
+        for name in ["home", "shop", "site"] {
+            let d = p.at(name);
+            fs::create_dir(&d).unwrap();
+            for a in [vec!["init", "-q"], vec!["remote", "add", "origin", &format!("git@github.com:ann/{name}.git")]] { assert!(Command::new("git").arg("-C").arg(&d).args(a).status().unwrap().success()); }
+        }
+        p
+    }
+    /// With the board and the three projects known.
+    fn ready() -> Place {
+        let p = Place::new();
+        p.ok(&["board", "https://github.com/users/ann/projects/1"]);
+        for n in ["home", "shop", "site"] { p.ok(&["project", &p.at(n).display().to_string()]); }
+        p
+    }
+    fn at(&self, name: &str) -> PathBuf { self.dir.path().join(name) }
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_task-kit"));
+        c.args(args).current_dir(self.dir.path()).env("HOME", self.dir.path()).env("USERPROFILE", self.dir.path()).env("LANG", "en_US.UTF-8").env("LC_ALL", "en_US.UTF-8")
+            .env("TASK_KIT_CONFIG_DIR", self.at("config")).env("TASK_KIT_CACHE_DIR", self.at("cache")).env("TASK_KIT_BIN", self.at("bin")).env("HERDR_KIT_STATE", self.at("kit")).env("HERDR_APP_HOME", self.at("app")).env("TASK_KIT_GH", fake()).env("FAKE_GH", self.at("github.json"));
+        c
+    }
+    fn run(&self, args: &[&str]) -> Output { self.command(args).output().unwrap() }
+    fn ok(&self, args: &[&str]) -> String { let o = self.run(args); assert!(o.status.success(), "{args:?}\n{}{}", text(&o.stdout), text(&o.stderr)); text(&o.stdout) }
+    fn no(&self, args: &[&str]) -> String { let o = self.run(args); assert!(!o.status.success(), "{args:?} went through: {}", text(&o.stdout)); text(&o.stderr) }
+    fn ask(&self, q: Value) -> Value { serde_json::from_str(&self.ok(&["ask", &q.to_string()])).unwrap() }
+    /// The issue as GitHub has it.
+    fn there(&self, repo: &str, n: u64) -> Value { let g: Value = serde_json::from_slice(&fs::read(self.at("github.json")).unwrap()).unwrap(); g["issues"].as_array().unwrap().iter().find(|i| i["repo"] == format!("ann/{repo}") && i["number"] == n).cloned().unwrap() }
+    fn seen(&self, url: &str) -> Value { self.ask(json!({ "ask": "look" }))["tasks"].as_array().unwrap().iter().find(|t| t["url"] == url).cloned().unwrap_or_default() }
+}
+fn text(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
+fn url(repo: &str, n: u64) -> String { format!("https://github.com/ann/{repo}/issues/{n}") }
+
+#[test]
+fn the_first_steps_lead_to_a_board() {
+    let p = Place::new();
+    assert!(p.ok(&[]).contains("task-kit board new"));
+    assert!(p.no(&["list"]).contains("task-kit board"));
+    assert_eq!(p.ask(json!({ "ask": "look" }))["none"], "board");
+    let out = p.ok(&["board", "https://github.com/users/ann/projects/1"]);
+    assert!(out.contains("waiting  Waiting for me") && out.contains("doing    In progress"), "{out}");
+    p.ok(&["project", &p.at("shop").display().to_string(), "--what", "the shop itself"]);
+    assert!(p.ok(&["projects"]).contains("ann/shop") && p.ok(&["projects"]).contains("the shop itself"));
+    assert!(p.no(&["project", "ann/nothing"]).contains("Could not resolve"));
+    assert!(!p.ok(&["projects"]).contains("nothing"));
+}
+#[test]
+fn a_new_board_has_columns_that_mean_something() {
+    let p = Place::new();
+    let mut g: Value = serde_json::from_slice(&fs::read(p.at("github.json")).unwrap()).unwrap();
+    g["board"] = Value::Null;
+    fs::write(p.at("github.json"), g.to_string()).unwrap();
+    assert!(p.ok(&["board", "new", "Mine"]).contains("projects/2"));
+    let roles = p.ok(&["column"]);
+    for r in ["later", "next", "doing", "waiting", "done"] { assert!(roles.contains(r), "{roles}"); }
+    // What GitHub does with a closed task holds on to the key of its own column.
+    let g: Value = serde_json::from_slice(&fs::read(p.at("github.json")).unwrap()).unwrap();
+    assert_eq!(g["board"]["options"][4]["id"], "o3");
+    assert!(p.no(&["board", "new"]).contains("already"));
+}
+#[test]
+fn the_board_begins_with_what_waits() {
+    let p = Place::ready();
+    let out = p.ok(&["board"]);
+    let (w, d) = (out.find("Waiting for me  2").unwrap(), out.find("In progress  1").unwrap());
+    assert!(w < d && out.contains("shop#12  Accept payments by card  1/3") && !out.contains("Move the site"), "{out}");
+    assert!(!out.contains("The form of payment"), "a subtask is the project's own: {out}");
+}
+#[test]
+fn a_list_finds_and_narrows() {
+    let p = Place::ready();
+    let shop = p.ok(&["list", "--project", "shop"]);
+    assert!(shop.contains("shop#16") && shop.contains("shop#14") && !shop.contains("home#"), "{shop}");
+    assert!(!p.ok(&["list", "refund"]).contains("shop#12") && p.ok(&["list", "refund"]).contains("shop#15"));
+    assert!(p.ok(&["list", "--project", "shop", "--closed", "provider"]).contains("shop#13") && p.ok(&["list", "provider"]).contains("Nothing"));
+    assert!(p.ok(&["list"]).contains("by guest42, a stranger"));
+    // A narrowed list does not become what the windows see.
+    assert!(p.seen(&url("home", 4))["title"].is_string());
+}
+#[test]
+fn a_task_goes_through_its_life() {
+    let p = Place::ready();
+    let made = p.ok(&["add", "Count the goods", "--project", "shop", "--body", "All of them", "--column", "next"]);
+    assert!(made.contains("Next: Count the goods") && made.contains("/shop/issues/21"), "{made}");
+    assert_eq!((p.there("shop", 21)["column"].clone(), p.there("shop", 21)["body"].clone()), (json!("Next"), json!("All of them")));
+    p.ok(&["move", "shop#21", "waiting", "--note", "Look at the table"]);
+    assert_eq!((p.there("shop", 21)["column"].clone(), p.there("shop", 21)["comments"][0][2].clone()), (json!("Waiting for me"), json!("Look at the table")));
+    assert_eq!(p.seen(&url("shop", 21))["column"], "Waiting for me", "the windows know it without asking GitHub");
+    p.ok(&["comment", "shop#21", "More", "words"]);
+    assert_eq!(p.there("shop", 21)["comments"][1][2], "More words");
+    p.ok(&["done", "shop#21", "--note", "Counted"]);
+    assert_eq!((p.there("shop", 21)["state"].clone(), p.there("shop", 21)["column"].clone(), p.there("shop", 21)["why"].clone()), (json!("CLOSED"), json!("Done"), json!("COMPLETED")));
+    p.ok(&["move", "shop#21", "doing"]);
+    assert_eq!(p.there("shop", 21)["state"], "OPEN");
+    p.ok(&["done", "shop#21", "--dropped"]);
+    assert_eq!(p.there("shop", 21)["why"], "NOT_PLANNED");
+    p.ok(&["off", "shop#20"]);
+    assert_eq!((p.there("shop", 20)["card"].clone(), p.there("shop", 20)["state"].clone()), (json!(false), json!("OPEN")));
+}
+#[test]
+fn what_is_done_with_the_status_of_a_project_is_its_own_business() {
+    let p = Place::ready();
+    p.ok(&["move", "shop#12", "waiting"]);
+    p.ok(&["done", "shop#12"]);
+    assert_eq!(p.there("shop", 12)["status"], "In progress");
+    assert_eq!(p.there("shop", 14)["state"], "OPEN");
+    assert!(p.no(&["move", "shop#20", "done"]).contains("task-kit done"));
+}
+#[test]
+fn a_task_is_named_in_several_ways() {
+    let p = Place::ready();
+    for w in ["https://github.com/ann/shop/issues/12", "shop#12", "ann/shop#12"] { assert!(p.ok(&["show", w]).contains("Accept payments"), "{w}"); }
+    let here = p.command(&["show", "#12"]).current_dir(p.at("shop")).output().unwrap();
+    assert!(text(&here.stdout).contains("Accept payments"), "{}", text(&here.stderr));
+    assert!(p.no(&["show", "nothing#1"]).contains("home, shop, site"));
+    let out = p.ok(&["show", "shop#12"]);
+    assert!(out.contains("status in the project: In progress") && out.contains("✓ shop#13") && out.contains("– shop#14"), "{out}");
+}
+#[test]
+fn a_repository_everybody_sees_needs_a_yes() {
+    let p = Place::ready();
+    assert!(p.no(&["add", "Secret", "--project", "site"]).contains("--public"));
+    assert!(p.no(&["transfer", "home#9", "site"]).contains("--public"));
+    p.ok(&["add", "Plain", "--project", "site", "--public"]);
+    let moved = p.ok(&["transfer", "home#9", "shop"]);
+    assert!(moved.contains("/shop/issues/21") && p.there("shop", 21)["column"] == "Later", "{moved}");
+    assert!(p.seen(&url("home", 9)).is_null());
+}
+#[test]
+fn a_task_made_but_not_put_is_named() {
+    let p = Place::ready();
+    let o = p.command(&["add", "Half", "--project", "shop"]).env("FAKE_GH_FAIL", "Card").output().unwrap();
+    assert!(!o.status.success() && text(&o.stderr).contains("/shop/issues/21"), "{}", text(&o.stderr));
+}
+#[test]
+fn a_repository_that_does_not_answer_spoils_nothing() {
+    let p = Place::ready();
+    let mut g: Value = serde_json::from_slice(&fs::read(p.at("github.json")).unwrap()).unwrap();
+    g["repos"].as_array_mut().unwrap().retain(|r| r["name"] != "ann/site");
+    fs::write(p.at("github.json"), g.to_string()).unwrap();
+    let o = p.run(&["board"]);
+    assert!(o.status.success() && text(&o.stderr).contains("ann/site") && text(&o.stdout).contains("shop#12"));
+}
+#[test]
+fn a_change_outlives_an_answer_that_was_on_its_way() {
+    let p = Place::ready();
+    let mut slow = p.command(&["ask", "{\"ask\":\"sync\"}"]).env("FAKE_GH_SLOW", "900").stdout(std::process::Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    p.ok(&["move", "home#7", "doing"]);
+    slow.wait().unwrap();
+    assert_eq!(p.seen(&url("home", 7))["column"], "In progress");
+}
+#[test]
+fn a_new_project_is_asked_for_though_the_rest_is_fresh() {
+    let p = Place::new();
+    p.ok(&["board", "https://github.com/users/ann/projects/1"]);
+    p.ok(&["project", &p.at("shop").display().to_string()]);
+    assert!(p.seen(&url("shop", 16)).is_null());
+    p.ask(json!({ "ask": "sync", "older": 60000 }));
+    assert_eq!(p.seen(&url("shop", 16))["open"], true);
+}
+#[test]
+fn check_names_what_disagrees() {
+    let p = Place::ready();
+    assert!(p.ok(&["check"]).contains("agree"));
+    let mut g: Value = serde_json::from_slice(&fs::read(p.at("github.json")).unwrap()).unwrap();
+    for i in g["issues"].as_array_mut().unwrap() { match i["number"].as_u64() { Some(7) => i["state"] = "CLOSED".into(), Some(14) => { i["card"] = true.into(); i["column"] = "Next".into(); } _ => {} } }
+    fs::write(p.at("github.json"), g.to_string()).unwrap();
+    let o = p.run(&["check"]);
+    let out = text(&o.stdout);
+    assert!(o.status.code() == Some(1) && out.contains("closed, but stands in “Next”") && out.contains("a subtask stands on the board"), "{out}");
+}
+#[test]
+fn settings_may_lie_in_a_file_of_the_person() {
+    let p = Place::ready();
+    p.ok(&["use", &p.at("home").display().to_string()]);
+    let at = p.at("home/tasks.json");
+    let v: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    assert_eq!((v["board"]["url"].clone(), v["projects"].as_array().unwrap().len()), (json!("https://github.com/users/ann/projects/1"), 3));
+    fs::write(p.at("home/tasks.md"), "rules").unwrap();
+    let mut v = v; v["rules"] = "tasks.md".into();
+    fs::write(&at, v.to_string()).unwrap();
+    assert!(p.ok(&["rules"]).trim().ends_with("tasks.md"));
+    fs::remove_file(&at).unwrap();
+    assert!(p.no(&["projects"]).contains("gone"));
+}
+#[cfg(unix)]
+#[test]
+fn an_agent_gets_the_task_and_the_card_moves() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Place::ready();
+    assert!(p.no(&["start", "home#7"]).contains("task-kit text"));
+    let kit = p.at("kit/agent/bin/kit");
+    fs::create_dir_all(kit.parent().unwrap()).unwrap();
+    fs::write(&kit, format!("#!/bin/sh\nif [ \"$1\" = threads ]; then echo 'abc123  codex  working  home  \"Collect the papers\"'; exit; fi\necho \"$@\" > '{0}/args'; cat > '{0}/said'; echo \"Started: abc123  codex  working  home\"\n", p.dir.path().display())).unwrap();
+    fs::set_permissions(&kit, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(p.ok(&["start", "home#7", "--agent", "codex", "--worktree"]).contains("abc123"));
+    let (args, said) = (fs::read_to_string(p.at("args")).unwrap(), fs::read_to_string(p.at("said")).unwrap());
+    assert!(args.contains("--agent codex") && args.contains("--worktree") && args.contains("/home"), "{args}");
+    assert!(said.contains(&url("home", 7)) && said.contains("task-kit move ann/home#7 waiting"), "{said}");
+    assert_eq!(p.there("home", 7)["column"], "In progress");
+    assert_eq!(p.ask(json!({ "ask": "threads" }))[url("home", 7)]["state"], "working");
+    assert!(p.no(&["start", "home#7"]).contains("--again"));
+    assert!(p.no(&["start", "site#5"]).contains("--stranger"));
+    // A subtask is started like any task, but the board stays the person's.
+    p.ok(&["start", "shop#14"]);
+    assert_eq!(p.there("shop", 14)["card"], false);
+    assert!(!fs::read_to_string(p.at("said")).unwrap().contains("task-kit move"));
+}
+#[test]
+fn a_window_gets_facts_and_no_foreign_code() {
+    let p = Place::ready();
+    let v = p.ask(json!({ "ask": "look" }));
+    assert_eq!(p.ask(json!({ "ask": "look", "have": v["stamp"] })), json!({ "same": true }));
+    let t = p.ask(json!({ "ask": "task", "url": url("site", 5), "html": true }));
+    assert!(t["task"]["stranger"] == true && !t["body"].as_str().unwrap().contains("<img"), "{t}");
+    // Agents change tasks with commands, a window only looks and starts.
+    for w in ["move", "done", "add", "board"] { assert!(p.ask(json!({ "ask": w, "url": url("site", 5), "to": "next", "project": "home", "title": "x" }))["error"].is_string(), "{w}"); }
+    assert!(p.no(&["move", "site#5", "nowhere"]).contains("nowhere"));
+    let here = p.ask(json!({ "ask": "here", "cwd": p.at("shop") }));
+    assert_eq!((here["project"].clone(), here["repo"].clone()), (json!("shop"), json!("ann/shop")));
+}
+#[test]
+fn the_page_answers_only_with_the_key() {
+    use std::{io::{Read, Write}, net::TcpStream};
+    let p = Place::ready();
+    let at = p.ok(&["open", "shop#12", "--print"]);
+    let (port, rest) = at.trim().strip_prefix("http://127.0.0.1:").unwrap().split_once("/?key=").unwrap();
+    let (key, hash) = rest.split_once('#').unwrap();
+    assert!(hash.starts_with("/task/https"));
+    let get = |path: &str, more: &str| { let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap(); write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}Connection: close\r\n\r\n").unwrap(); let mut o = String::new(); s.read_to_string(&mut o).unwrap(); o };
+    assert!(get("/", "").contains(" 403 ") && get("/", &format!("Cookie: task-kit-{port}={key}\r\n")).contains(" 200 "));
+    assert!(get("/", &format!("Cookie: task-kit-{port}={key}\r\nOrigin: https://evil.example\r\n")).contains(" 403 "));
+    p.ok(&["stop"]);
+}
+#[test]
+fn the_tab_comes_and_goes_without_a_trace() {
+    let p = Place::ready();
+    assert!(p.no(&["herdr"]).contains("herdr-kit"));
+    let layout = json!({ "id": "root", "children": [{ "id": "panel-body", "children": [{ "id": "files" }] }] });
+    let keys = json!({ "layout:kit": { "cmd-b": "kit.side" } });
+    fs::create_dir_all(p.at("app/layouts")).unwrap();
+    fs::write(p.at("app/layouts/kit.json"), layout.to_string()).unwrap();
+    fs::write(p.at("app/keys.json"), keys.to_string()).unwrap();
+    p.ok(&["herdr"]);
+    p.ok(&["herdr"]);
+    let read = |f: &str| -> Value { serde_json::from_slice(&fs::read(p.at(f)).unwrap()).unwrap() };
+    assert_eq!(read("app/layouts/kit.json")["children"][0]["children"].as_array().unwrap().len(), 2);
+    assert!(fs::read_to_string(p.at("app/mods/task-kit/place.js")).unwrap().contains("\"lang\":\"en\""));
+    p.ok(&["herdr", "off"]);
+    assert_eq!((read("app/layouts/kit.json"), read("app/keys.json"), p.at("app/mods/task-kit").exists()), (layout, keys, false));
+}
+#[test]
+fn setup_skill_and_uninstall_leave_only_what_is_the_persons() {
+    let p = Place::ready();
+    p.ok(&["setup"]);
+    assert!(p.at("bin").join(if cfg!(windows) { "task-kit.exe" } else { "task-kit" }).is_file());
+    p.ok(&["skill"]);
+    assert!(p.at(".claude/skills/work-tasks/SKILL.md").is_file() && p.at(".agents/skills/work-tasks/gh.md").is_file());
+    fs::write(p.at("config/mine.txt"), "x").unwrap();
+    p.ok(&["uninstall"]);
+    assert!(!p.at(".claude/skills/work-tasks").exists() && !p.at("config/tasks.json").exists() && p.at("config/mine.txt").exists());
+}
+#[test]
+fn a_foreign_skill_stays() {
+    let p = Place::new();
+    fs::create_dir_all(p.at(".claude/skills/work-tasks")).unwrap();
+    fs::write(p.at(".claude/skills/work-tasks/SKILL.md"), "mine").unwrap();
+    assert!(p.no(&["skill"]).contains("another skill"));
+    assert!(p.no(&["skill", "off"]).contains("stays"));
+    assert_eq!(fs::read_to_string(p.at(".claude/skills/work-tasks/SKILL.md")).unwrap(), "mine");
+}

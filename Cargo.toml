@@ -1,0 +1,27 @@
+[package]
+name = "task-kit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+description = "Your tasks from every project on one GitHub board: for people and their agents, a page in the browser and a tab in Herdr"
+repository = "https://github.com/KirillSachkov/task-kit"
+publish = false
+
+[dependencies]
+anyhow = "1"
+getrandom = "0.3"
+percent-encoding = "2"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+serde = { version = "1", features = ["derive"] }
+# The order stays: people edit these files, and the layout and keys of Herdr too.
+serde_json = { version = "1", features = ["preserve_order"] }
+tiny_http = "0.12"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true

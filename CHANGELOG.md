@@ -1,0 +1,11 @@
+# Changelog
+
+English · [Русский](CHANGELOG.ru.md)
+
+What changes for the people who use task-kit. The versions are [SemVer](https://semver.org): before 1.0 a minor version may change how things work.
+
+## [0.1.0] - 2026-12-26
+
+- One board of GitHub Projects for the tasks of all your projects, with commands for agents: record, move, close, give to an agent.
+- A tab in Herdr and a page in the browser: the board, every open Issue of a project, a task with its subtasks and comments, one press to start an agent.
+- The skill `work-tasks`, which works without the program too.

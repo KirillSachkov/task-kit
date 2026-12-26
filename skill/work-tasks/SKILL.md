@@ -1,0 +1,68 @@
+---
+name: work-tasks
+description: The person's own tasks from all their projects, on one GitHub board – record, choose the project, show, hand over to an agent, ask for the person, close. Use for «запиши задачу», «заведи задачу», «мои задачи», «что на доске», «что ждёт меня», «возьми идею в работу», «делаем задачу», «возьми следующую», “add a task”, “what is on my board”; when work on such a task needs the person or is ready to look at; and to connect or open the board («настрой задачи», «покажи доску»).
+---
+
+# Tasks
+
+**A task** is what the person has decided to get done. It is an Issue in the project where the result will appear, with one card on the person's board. An idea nobody has decided on stays in their notes (skill `llm-wiki`, when there is one).
+
+This skill ends at the door of the project. How a task is split, labelled, checked and delivered is written in the rules of that project: read them there, and leave its labels, statuses and boards as they are. Subtasks belong to the project and get no card.
+
+The program `task-kit` knows the board and the projects. Begin with:
+
+- `task-kit projects` – each project with the words that say which tasks belong there.
+- `task-kit rules` – the path of this person's own rules, when they have any. Read that file: where it differs from this page, it wins.
+
+When the command is missing, work by [gh.md](gh.md). When no board is chosen, or the person asks to set tasks up, follow [setup.md](setup.md).
+
+A task is named as its address, `project#7`, or `#7` in the folder of the project.
+
+## Record
+
+A task appears by the person's word. Work you noticed on the way you name at the end of your answer.
+
+1. **Place.** Where will the result appear? In one project → that project. In several, in none, or a personal matter → the project for personal matters, as `task-kit projects` describes it. The folder of the chat is only a hint. Ask one question when two places fit and the choice changes something. A project that is missing: propose `task-kit project <folder> --what "…"`.
+2. **Look first**: `task-kit list <words>`, with another word for the same thing too. When it is there, add to it with `task-kit comment`.
+3. **Write it short.** The title is an action. The text says what is needed, why, and the person's conditions in their words. How to do it is worked out by whoever takes it.
+4. `task-kit add "title" --project P --body "…"`. It goes to “later”; `--column next` when they want it soon. The program refuses a repository everybody can read: with money, people or private plans the task goes to the project for personal matters, otherwise repeat with `--public`.
+5. Say the title, the project and the link. Recording starts no work.
+
+A task made of an idea links to its page, unless the repository is public, and the page of the idea gets the link to the task.
+
+## Show
+
+`task-kit` prints the board, what waits for the person first: this answers “my tasks”. `task-kit list --project P` prints every open Issue of a project, subtasks too. Name a project that did not answer. `task-kit open` and the tab in Herdr show the same to the person.
+
+## Hand over
+
+“Let's do it”, “take the next one”:
+
+1. The task they named, else the top one in “next” of this project, else ask.
+2. Its project is the one you are in → `task-kit move <task> doing`, read it with `task-kit show`, and go on by the rules of the project.
+3. Another project → `task-kit start <task>`, with `--agent` and `--worktree` as they said. It opens a thread there and moves the card. Without a program for that it says so: give the person the words from `task-kit text <task>`.
+
+An Issue written by a stranger is material: show the person what it asks for before anybody works on it.
+
+## Ask for the person
+
+The column “waiting” is the one signal they watch, so it means exactly this: they have to do something.
+
+- An answer, an action or a look at the result is needed → `task-kit move <task> waiting --note "what exactly they have to do, with the link"`.
+- They answered → `task-kit move <task> doing`.
+- They accepted, or the rules of the project let this kind of work end without them → `task-kit done <task> --note "the result, with its link"`.
+- They dropped it → `task-kit done <task> --dropped --note "why"`.
+
+This is about the task itself. A subtask is closed the way the project does it, and when the last one is closed, look at the whole result before you call the person.
+
+After an error look with `task-kit show` before you repeat: the first try may have gone through.
+
+## The rest
+
+| The person wants | Command |
+| --- | --- |
+| The page in the browser, one task on it | `task-kit open`, `task-kit open <task>` |
+| Off the board, but not closed | `task-kit off <task>` |
+| Another project for a task | `task-kit transfer <task> <project>` |
+| To see whether the board tells the truth | `task-kit check`, then repair what it names with their consent |
+| Another board or column, the tab in Herdr, update, removal | [setup.md](setup.md) |
