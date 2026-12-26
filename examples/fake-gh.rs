@@ -75,12 +75,12 @@ fn main() {
             i["said"] = json!({ "totalCount": said.len(), "nodes": said });
             i["projectItems"] = json!({ "nodes": if x["card"] == true { vec![card(x)] } else { vec![] } });
             let public = there.is_some_and(|r| r["public"] == true);
-            return done(json!({ "repository": { "visibility": if public { "PUBLIC" } else { "PRIVATE" }, "issue": i } }))
+            return done(json!({ "board": board(&s), "repository": { "visibility": if public { "PUBLIC" } else { "PRIVATE" }, "issue": i } }))
         }
         "Repo" => {
             let repo = format!("{}/{}", v["owner"].as_str().unwrap(), v["name"].as_str().unwrap());
             let Some(r) = crate::repo(&s, &repo) else { fail(&format!("Could not resolve to a Repository with the name '{repo}'.")) };
-            return done(json!({ "repository": { "id": r["name"], "visibility": if r["public"] == true { "PUBLIC" } else { "PRIVATE" }, "hasIssuesEnabled": true } }))
+            return done(json!({ "board": board(&s), "repository": { "id": r["name"], "visibility": if r["public"] == true { "PUBLIC" } else { "PRIVATE" }, "hasIssuesEnabled": true } }))
         }
         "Create" => {
             let repo = v["repo"].as_str().unwrap();

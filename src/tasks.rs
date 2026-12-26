@@ -36,6 +36,7 @@ pub struct Snapshot {
     #[serde(default)] pub touched: BTreeMap<String, i64>,
 }
 
+fn options(v: &Value) -> Vec<Option_> { v.as_array().into_iter().flatten().map(|o| Option_ { id: word(&o["id"]), name: word(&o["name"]), color: word(&o["color"]) }).collect() }
 fn word(v: &Value) -> String { v.as_str().unwrap_or_default().to_owned() }
 impl Task {
     pub fn of(v: &Value) -> Option<Task> {
@@ -98,7 +99,7 @@ impl Snapshot {
         });
         let (board, cards, me) = board?;
         let field = &board["field"];
-        let board = Board { id: word(&board["id"]), title: word(&board["title"]), url: word(&board["url"]), field: word(&field["id"]), options: field["options"].as_array().into_iter().flatten().map(|o| Option_ { id: word(&o["id"]), name: word(&o["name"]), color: word(&o["color"]) }).collect() };
+        let board = Board { id: word(&board["id"]), title: word(&board["title"]), url: word(&board["url"]), field: word(&field["id"]), options: options(&field["options"]) };
         let mut k = Snapshot { version: env!("CARGO_PKG_VERSION").into(), at: system::now(), me, columns: columns(s, &board), board, asked: repos.iter().map(|r| (*r).to_owned()).collect(), ..Default::default() };
         // A card that lies in the archive of the board is not on it; a draft is no issue yet.
         for c in cards.iter().filter(|c| c["isArchived"] != true) { if let Some(mut t) = Task::of(&c["content"]) { t.stands(c); k.tasks.push(t); } }
@@ -145,6 +146,15 @@ impl Snapshot {
         by(&mut p);
         self.learn(&p, None)
     }
+    /// Columns that were renamed or moved on GitHub keep their keys: a name from before would lead into another one.
+    fn columns_now(&mut self, v: &Value) -> Result<()> {
+        let now = options(v);
+        if now.is_empty() || now.iter().map(|o| (&o.id, &o.name)).eq(self.board.options.iter().map(|o| (&o.id, &o.name))) { return Ok(()) }
+        for t in &mut self.tasks { if let Some(c) = &t.column && let Some(was) = self.board.options.iter().find(|o| &o.name == c) { t.column = now.iter().find(|o| o.id == was.id).map(|o| o.name.clone()); } }
+        self.board.options = now;
+        self.columns = columns(&Settings::read()?, &self.board);
+        self.keep()
+    }
     fn set(&mut self, t: Task) { match self.tasks.iter_mut().find(|x| x.url == t.url) { Some(x) => *x = t, None => self.tasks.push(t) } }
     /// The name of a column: of what it means, or as it stands on the board.
     pub fn column(&self, word: &str) -> Result<String> {
@@ -183,8 +193,9 @@ pub fn url(repo: &str, n: u64) -> String { format!("https://github.com/{repo}/is
 pub fn known(s: &Settings) -> Result<Snapshot> { match Snapshot::kept(s) { Some(k) => Ok(k), None => Snapshot::fetch(s) } }
 
 /// The task as it is on GitHub now, and whether everybody can read it: what is kept may be old, and neither a change nor an agent must rest on it.
-pub fn fresh(k: &Snapshot, repo: &str, n: u64) -> Result<(Task, bool)> {
+pub fn fresh(k: &mut Snapshot, repo: &str, n: u64) -> Result<(Task, bool)> {
     let v = github::issue(repo, n, Some(&k.board.id))?;
+    k.columns_now(&v["columns"])?;
     let mut t = Task::of(&v).context("GitHub")?;
     t.stands(&v["card"]);
     if t.repo != repo { Settings::renamed(repo, &t.repo)?; }
@@ -201,9 +212,9 @@ impl Note<'_> {
 }
 /// Puts a task into a column, onto the board when it isn't there; a closed one is opened again.
 pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: &Note) -> Result<Task> {
+    let (mut t, open) = fresh(k, repo, n)?;
     let name = k.column(to)?;
     if k.columns.role(&name) == Some("done") { bail!(l!("A task gets to “{name}” when it is closed: task-kit done {repo}#{n}", "В «{name}» задача попадает, когда её закрывают: task-kit done {repo}#{n}")) }
-    let (mut t, open) = fresh(k, repo, n)?;
     let note = note.allowed(&t.repo, open)?;
     let was = t.open;
     if !t.open { github::reopen(&t.id)?; t.open = true; }
@@ -278,8 +289,9 @@ pub fn off(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
 pub fn add(k: &mut Snapshot, s: &Settings, project: &str, title: &str, body: &str, to: &str, public: bool) -> Result<Task> {
     let p = s.project(project)?;
     if title.trim().is_empty() { bail!(l!("A task needs a title", "У задачи должно быть название")) }
+    let (id, open, now) = github::repo(&p.repo, Some(&k.board.id))?;
+    k.columns_now(&now)?;
     let name = k.column(to)?;
-    let (id, open) = github::repo(&p.repo)?;
     if open && !public { let r = &p.repo; bail!(l!("Everybody can read {r}. When the text holds nothing private, repeat with --public", "{r} открыт для всех. Если в тексте нет личного, повтори с --public")) }
     let mut t = Task::of(&github::create(&id, title.trim(), body)?).context("GitHub")?;
     // The issue is there already: losing its address would make a second one.
@@ -292,7 +304,7 @@ pub fn transfer(k: &mut Snapshot, s: &Settings, repo: &str, n: u64, project: &st
     let p = s.project(project)?;
     let (was, _) = fresh(k, repo, n)?;
     if was.repo.eq_ignore_ascii_case(&p.repo) { return Ok(was) }
-    let (id, open) = github::repo(&p.repo)?;
+    let (id, open, _) = github::repo(&p.repo, Some(&k.board.id))?;
     if open && !public { let r = &p.repo; bail!(l!("Everybody can read {r}, the comments too. When there is nothing private, repeat with --public", "{r} открыт для всех, комментарии тоже станут видны. Если там нет личного, повтори с --public")) }
     let mut t = Task::of(&github::transfer(&was.id, &id)?).context("GitHub")?;
     if let Some(c) = &was.column { place(k, &mut t, c)?; }

@@ -109,7 +109,7 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
             let (repo, n) = task(&s)?;
             told(&tasks::transfer(&mut tasks::known(&s)?, &s, &repo, n, rest.get(1).with_context(|| l!("To which project?", "В какой проект?"))?, o.on("--public"))?, &o);
         }
-        "text" => { let (repo, n) = task(&s)?; let k = tasks::known(&s)?; let (t, public) = tasks::fresh(&k, &repo, n)?; if !o.on("--stranger") { start::known(&t)?; } say(start::text(&t, public)) }
+        "text" => { let (repo, n) = task(&s)?; let mut k = tasks::known(&s)?; let (t, public) = tasks::fresh(&mut k, &repo, n)?; if !o.on("--stranger") { start::known(&t)?; } say(start::text(&t, public)) }
         "start" => {
             let (repo, n) = task(&s)?;
             let mut k = tasks::known(&s)?;
@@ -266,7 +266,7 @@ fn project(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
             // The name of a known project is enough to say more of it.
             let known = s.project(w).ok().map(|p| p.repo.clone()).filter(|_| !Path::new(w).is_dir());
             let put = |s: &mut Settings| s.add(known.as_deref().unwrap_or(w), o.get("--name"), o.get("--what"));
-            if known.is_none() { github::repo(&put(&mut s.clone())?.repo)?; }
+            if known.is_none() { github::repo(&put(&mut s.clone())?.repo, None)?; }
             let p = Settings::change(put)?;
             say(format!("{}  {}  {}", p.name, p.repo, p.path.as_deref().unwrap_or("–")));
         }

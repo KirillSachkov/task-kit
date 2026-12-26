@@ -109,24 +109,26 @@ pub fn issues(repos: &[&str], closed: bool) -> Vec<Result<Repo>> {
 /// One issue whole: its text, the last comments, what is under it.
 pub fn issue(repo: &str, number: u64, board: Option<&str>) -> Result<Value> {
     let (owner, name) = two(repo)?;
-    let q = format!("query Issue($owner:String!,$name:String!,$number:Int!){{repository(owner:$owner,name:$name){{visibility issue(number:$number){{{ISSUE} body stateReason subIssues(first:100){{nodes{{{ISSUE}}}}} said:comments(last:30){{totalCount nodes{{author{{login}} authorAssociation createdAt body url}}}} projectItems(first:20){{nodes{{id isArchived project{{id}} {COLUMN}}}}}}}}}}}");
-    let (v, errors) = ask("Issue", &q, json!({ "owner": owner, "name": name, "number": number }))?;
+    let q = format!("query Issue($owner:String!,$name:String!,$number:Int!,$board:ID!,$with:Boolean!){{board:node(id:$board)@include(if:$with){{... on ProjectV2{{{BOARD}}}}} repository(owner:$owner,name:$name){{visibility issue(number:$number){{{ISSUE} body stateReason subIssues(first:100){{nodes{{{ISSUE}}}}} said:comments(last:30){{totalCount nodes{{author{{login}} authorAssociation createdAt body url}}}} projectItems(first:20){{nodes{{id isArchived project{{id}} {COLUMN}}}}}}}}}}}");
+    let (v, errors) = ask("Issue", &q, json!({ "owner": owner, "name": name, "number": number, "board": board.unwrap_or(""), "with": board.is_some() }))?;
     let mut i = v["repository"]["issue"].clone();
     if i.is_null() { bail!("GitHub: {}", errors.first().and_then(|e| e["message"].as_str()).unwrap_or(repo)) }
     i["public"] = (v["repository"]["visibility"] == "PUBLIC").into();
     let card = i["projectItems"]["nodes"].as_array().into_iter().flatten().find(|c| Some(c["project"]["id"].as_str().unwrap_or("")) == board && c["isArchived"] != true).cloned();
     i["card"] = card.unwrap_or_default();
+    // The columns as they are now: one may have got another name since the board was read.
+    i["columns"] = v["board"]["field"]["options"].clone();
     i.as_object_mut().map(|o| o.shift_remove("projectItems"));
     Ok(i)
 }
-/// Its key for new issues, and whether everybody sees it.
-pub fn repo(repo: &str) -> Result<(String, bool)> {
+/// Its key for new issues, whether everybody sees it, and the columns of the board as they are now.
+pub fn repo(repo: &str, board: Option<&str>) -> Result<(String, bool, Value)> {
     let (owner, name) = two(repo)?;
-    let (v, errors) = ask("Repo", "query Repo($owner:String!,$name:String!){repository(owner:$owner,name:$name){id visibility hasIssuesEnabled}}", json!({ "owner": owner, "name": name }))?;
+    let (v, errors) = ask("Repo", &format!("query Repo($owner:String!,$name:String!,$board:ID!,$with:Boolean!){{board:node(id:$board)@include(if:$with){{... on ProjectV2{{{BOARD}}}}} repository(owner:$owner,name:$name){{id visibility hasIssuesEnabled}}}}"), json!({ "owner": owner, "name": name, "board": board.unwrap_or(""), "with": board.is_some() }))?;
     let r = &v["repository"];
     let Some(id) = r["id"].as_str() else { bail!("GitHub: {}", errors.first().and_then(|e| e["message"].as_str()).unwrap_or(repo)) };
     if r["hasIssuesEnabled"] == false { bail!(l!("Issues are turned off in {repo}", "В {repo} выключены Issues")) }
-    Ok((id.to_owned(), r["visibility"] == "PUBLIC"))
+    Ok((id.to_owned(), r["visibility"] == "PUBLIC", v["board"]["field"]["options"].clone()))
 }
 pub fn create(repo: &str, title: &str, body: &str) -> Result<Value> {
     Ok(change("Create", &format!("mutation Create($repo:ID!,$title:String!,$body:String!){{createIssue(input:{{repositoryId:$repo,title:$title,body:$body}}){{issue{{{ISSUE}}}}}}}"), json!({ "repo": repo, "title": title, "body": body }))?["createIssue"]["issue"].clone())

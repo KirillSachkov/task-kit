@@ -137,6 +137,18 @@ fn an_idea_waits_apart_and_becomes_a_task() {
     assert_eq!(p.there("home", 10)["column"], "To do");
 }
 #[test]
+fn a_column_renamed_on_github_is_known_before_a_change() {
+    let p = Place::ready();
+    p.ask(json!({ "ask": "sync" }));
+    // Two columns change places: what was “To do” is now called “Ideas”.
+    p.github(|g| { let o = g["board"]["options"].as_array_mut().unwrap(); o[0]["name"] = "To do".into(); o[1]["name"] = "Ideas".into(); for i in g["issues"].as_array_mut().unwrap() { if i["column"] == "To do" { i["column"] = "Ideas".into() } else if i["column"] == "Ideas" { i["column"] = "To do".into() } } });
+    p.ok(&["move", "shop#20", "todo"]);
+    assert_eq!((p.there("shop", 20)["column"].clone(), p.seen(&url("shop", 20))["column"].clone()), (json!("To do"), json!("To do")));
+    assert_eq!(p.seen(&url("home", 7))["column"], "Ideas", "the cards that did not move are named anew too");
+    p.ok(&["add", "New", "--project", "home", "--idea"]);
+    assert_eq!(p.there("home", 10)["column"], "Ideas");
+}
+#[test]
 fn what_is_done_with_the_status_of_a_project_is_its_own_business() {
     let p = Place::ready();
     p.ok(&["move", "shop#12", "waiting"]);

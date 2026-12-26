@@ -23,7 +23,7 @@ This repository is written for everybody. Code, tests, pictures and commits use 
 
 - A window looks, starts an agent, copies, and lets the person move, close and delete a task. Recording one and writing under it are commands for agents; deleting is not among them.
 - Statuses of issues, labels, subtasks and boards of a project are shown as they are. The program writes only its card, a comment, and the end of a task.
-- Before a change the task is read from GitHub: what is kept may be old. After it the kept answer is corrected in place, and an older answer still on its way does not undo it (`Snapshot::fetch`).
+- Before a change the task is read from GitHub: what is kept may be old. The same answer brings the columns, for a name from before may belong to another one now. After it the kept answer is corrected in place, and an older answer still on its way does not undo it (`Snapshot::fetch`).
 - A press is shown before GitHub knows it (`effect`, `changed` in `model.js`) and taken back when GitHub refuses. In Herdr the tab carries it out: what an overlay waits for ends with the overlay.
 - A window draws what is kept at once and asks GitHub in the background.
 - `herdr/task-kit/model.js` is run by the tab and by the page in the browser: logic without drawing goes there, with a test.
