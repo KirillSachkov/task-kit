@@ -12,6 +12,7 @@ English · [Русский](README.ru.md)
 - **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. You can move, close and delete a task by hand too; there are no forms to fill in.
 - **From a task to a working agent.** In [Herdr](https://github.com/KirillSachkov/herdr-kit) you choose the agent, its model and effort in the same menu as in the chat, and a thread opens in the folder of the project with the task in it.
 - **A project keeps its own ways.** Its statuses, labels, subtasks and boards stay as they are and are never changed.
+- **Your rules, not ours.** The skill brings the steps. Whether you keep one board or several, which columns, what happens to ideas and who closes a task, you agree with the agent once, and it stands in your own `tasks.md`. One request stays one task: nothing is split until you or the project ask for it.
 - **Nothing between you and GitHub.** One small program in Rust. It asks GitHub through `gh`, so it holds no keys; there is no server, account or telemetry of ours.
 
 ## Start
@@ -60,11 +61,13 @@ One button spreads the board over the whole window, with the columns side by sid
 
 ## How it works
 
+A task is an ordinary Issue of its project, and the board an ordinary board of GitHub Projects: use both right there, from a phone too. The program only gathers the projects in one place and makes a step one command. A project may keep a board of its own beside yours.
+
 Five meanings are enough for the board: idea, to do, doing, waiting for you, done. An idea is a card nobody has decided on yet: it waits apart, and one step makes a task of it, with everything said about it before. The upper card of what is to do is the next. Your columns keep their own names; `task-kit column` shows what each means and changes it. A repository everybody can read takes a task only after a plain yes, and an Issue written by a stranger goes to an agent only when you have read it.
 
 The board and the projects are written in one file. Keep it in a repository of your own with `task-kit use <file>`, and your other computers and agents read the same.
 
-Without Herdr `task-kit text <task>` prints the words for an agent, and `config.json` may name a program of your own that starts one: [setup](skill/work-tasks/setup.md#without-herdr). Without the program the skill works through `gh`: [gh.md](skill/work-tasks/gh.md).
+Without Herdr `task-kit text <task>` prints the words for an agent, and `config.json` may name a program of your own that starts one: [setup](skill/work-tasks/setup.md#change-and-remove). Without the program the skill works through `gh`: [gh.md](skill/work-tasks/gh.md); without GitHub it keeps [a file](skill/work-tasks/setup.md#a-file-instead-of-github).
 
 ## Update, remove
 
