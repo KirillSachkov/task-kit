@@ -7,5 +7,5 @@ What changes for the people who use task-kit. The versions are [SemVer](https://
 ## [0.1.0] - 2026-12-26
 
 - One board of GitHub Projects for the tasks of all your projects, with commands for agents: record, move, close, give to an agent.
-- A tab in Herdr and a page in the browser: the board, every open Issue of a project, a task with its subtasks and comments, one press to start an agent.
+- A tab in Herdr and a page in the browser: the board, every open Issue of a project, a task with its subtasks and comments, one press to start an agent. One column or one project can be chosen, subtasks unfold in the list and stand first in a task, whose parts and headings are one press away.
 - The skill `work-tasks`, which works without the program too.

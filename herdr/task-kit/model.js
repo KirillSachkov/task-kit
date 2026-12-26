@@ -49,27 +49,68 @@ export function model(look) {
   if (lost.length) columns.unshift({ name: null, color: 'GRAY', role: null, tasks: lost });
   return { ...look, tasks, at, under, columns };
 }
-// The columns as the person needs them: what waits for them comes first, what is closed last. An empty “waiting” stays: it is an answer too.
-const ORDER = ['waiting', 'doing', 'next', 'later', null, 'done'];
-export function sections(m, project = null) {
-  return m.columns.map(c => ({ ...c, tasks: c.tasks.filter(t => (!project || t.project === project) && (c.role === 'done' || t.open)) }))
-    .filter(c => c.tasks.length || c.role === 'waiting')
-    .sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role));
+// The sign of a task: where its card stands, else what its own status says. [sign, colour]. Only a card can wait for the person: a review inside a project is not theirs.
+const SIGN = { waiting: 'RED', doing: 'YELLOW', next: 'BLUE', later: 'GRAY', done: 'GREEN' };
+export function sign(t, m) {
+  if (!t.open) return ['done', SIGN.done];
+  const c = t.card && m.columns.find(c => c.name === t.column);
+  if (c?.role && c.role !== 'done') return [c.role, c.color];
+  const s = (t.status ?? '').toLowerCase();
+  const is = /progress|doing|review|в работе|делает|провер/.test(s) ? 'doing' : /next|ready|дальше/.test(s) ? 'next' : 'later';
+  return [is, SIGN[is]];
 }
+
+// The columns as the person needs them: what waits for them comes first, what is closed last. `only`: the one the person has chosen, empty or not.
+// Closed tasks are many and nobody waits for them: they come only when asked for. An open one left among them is shown.
+const ORDER = ['waiting', 'doing', 'next', 'later', null, 'done'];
+const nameOf = c => c.role ?? c.name ?? '';
+const ordered = (m, project) => m.columns.map(c => ({ ...c, id: nameOf(c), tasks: c.tasks.filter(t => (!project || t.project === project) && (c.role === 'done' || t.open)) })).sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role));
+export function sections(m, project = null, only = null) {
+  const all = ordered(m, project);
+  if (only !== null) return all.filter(c => c.id === only);
+  return all.map(c => (c.role === 'done' ? { ...c, tasks: c.tasks.filter(t => t.open) } : c)).filter(c => c.tasks.length || c.role === 'waiting');
+}
+// The same columns as a row of counts to choose from.
+export const tiles = (m, project = null) => ordered(m, project).map(({ id, name, role, color, tasks }) => ({ id, name, role, color, n: tasks.length }));
 // How many cards each project has on the board: only those are worth a filter.
 export const filters = m => m.projects.map(p => ({ name: p.name, n: m.tasks.filter(t => t.card && t.open && t.project === p.name).length })).filter(p => p.n);
-// The open issues of one repository: [{ task, depth, kids, open }], subtasks under their task when it is open.
-export function issues(m, repo, open) {
-  const all = m.tasks.filter(t => t.open && same(t.repo, repo)).sort((a, b) => b.at - a.at);
-  const here = new Set(all.map(t => t.url));
+// Tasks with what is under them, when that is unfolded: [{ task, depth, kids, open }]. { made } in place of `kids`: so many are done and lie in the task itself.
+export function nested(m, tasks, open) {
   const out = [];
   const put = (task, depth, seen) => {
     const kids = (m.under.get(task.url) ?? []).filter(k => k.open && !seen.has(k.url));
-    out.push({ task, depth, kids: kids.length, open: open.has(task.url) });
-    if (open.has(task.url)) for (const k of kids) put(k, depth + 1, new Set([...seen, k.url]));
+    const wide = open.has(task.url) && kids.length > 0;
+    out.push({ task, depth, kids: kids.length, open: wide });
+    if (!wide) return;
+    for (const k of kids) put(k, depth + 1, new Set([...seen, k.url]));
+    if (task.done) out.push({ task, depth: depth + 1, made: task.done });
   };
-  for (const t of all) if (!t.parent || !here.has(t.parent)) put(t, 0, new Set([t.url]));
+  for (const t of tasks) put(t, 0, new Set([t.url]));
   return out;
+}
+// The open issues of one repository, subtasks under their task.
+export function issues(m, repo, open) {
+  const all = m.tasks.filter(t => t.open && same(t.repo, repo)).sort((a, b) => b.at - a.at);
+  const here = new Set(all.map(t => t.url));
+  return nested(m, all.filter(t => !t.parent || !here.has(t.parent)), open);
+}
+// The text of a task cut at its headings, so that one can be jumped to: [{ title, level, text }]. What stands before the first has no title.
+export function parts(text) {
+  const out = [{ title: null, level: 0, lines: [] }];
+  const links = [];
+  let fence = null;
+  for (const line of text.split(/\r?\n/)) {
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const inside = fence;
+    if (f && !fence) fence = f[1];
+    else if (f && f[1].startsWith(fence) && !f[2].trim()) fence = null;
+    const h = !inside && !f && /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/.exec(line);
+    if (h) out.push({ title: h[2].replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`]|__/g, ''), level: h[1].length, lines: [line] });
+    else out.at(-1).lines.push(line);
+    if (!inside && !f && /^ {0,3}\[[^\]]+\]:\s*\S/.test(line)) links.push(line);
+  }
+  // An address given once for the whole text is known in every part.
+  return out.filter(p => p.title || p.lines.some(l => l.trim())).map(({ lines, ...p }) => ({ ...p, text: [...lines, ...(links.length ? ['', ...links.filter(l => !lines.includes(l))] : [])].join('\n') }));
 }
 // Every word must be there; what stands on the board comes first, then what is open.
 export function search(m, words) {

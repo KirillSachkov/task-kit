@@ -1,7 +1,7 @@
 // What the tab and the page in the browser share: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ago, doing, filters, issues, model, newest, search, sections } from '../herdr/task-kit/model.js';
+import { ago, doing, filters, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
 
 const task = (repo, number, title, more = {}) => ({ id: `${repo}${number}`, url: `https://github.com/ann/${repo}/issues/${number}`, repo: `ann/${repo}`, number, title, open: true, status: null, labels: [], parent: null, card: null, column: null, updated: `2026-12-${10 + number}T00:00:00Z`, ...more });
 const look = {
@@ -14,9 +14,29 @@ const look = {
 };
 test('columns come as the person needs them', () => {
   const m = model(look);
-  assert.deepEqual(sections(m).map(c => [c.name, c.tasks.length]), [['Waiting', 0], ['In progress', 1], [null, 1], ['Done', 1]]);
+  assert.deepEqual(sections(m).map(c => [c.name, c.tasks.length]), [['Waiting', 0], ['In progress', 1], [null, 1]]);
   assert.deepEqual(sections(m, 'shop').map(c => c.name), ['Waiting', 'In progress']);
   assert.deepEqual(filters(m), [{ name: 'shop', n: 1 }]);
+});
+test('one column can be chosen, and only then what is closed is shown', () => {
+  const m = model(look);
+  assert.deepEqual(tiles(m).map(c => [c.id, c.n]), [['waiting', 0], ['doing', 1], ['later', 0], ['', 1], ['Ideas', 0], ['done', 1]]);
+  assert.deepEqual(sections(m, null, 'done').map(c => c.tasks.map(t => t.number)), [[4]]);
+  assert.deepEqual(sections(m, 'shop', 'later').map(c => [c.name, c.tasks.length]), [['Later', 0]]);
+  // Opened again on GitHub, its card still among the closed: it must not vanish.
+  const again = model({ ...look, tasks: [task('site', 4, 'Opened again', { card: 'b', column: 'Done' })] });
+  assert.deepEqual(sections(again).map(c => [c.name, c.tasks.length]), [['Waiting', 0], ['Done', 1]]);
+});
+test('only a card can wait for the person', () => {
+  const m = model(look);
+  const of = more => sign(task('shop', 9, 'x', more), m)[0];
+  assert.deepEqual([of({ card: 'z', column: 'Waiting' }), of({ status: 'In review' }), of({ status: 'Ready' }), of({}), of({ open: false, status: 'In progress' }), of({ card: 'z', column: 'Done' })], ['waiting', 'doing', 'next', 'later', 'done', 'later']);
+});
+test('a text is cut at its headings', () => {
+  const text = ['Before [it][1].', '## Why `so`', 'a', '```sh', '# not a heading', '```', '### [How](https://x.y) ##', 'b [c][1]', '', '[1]: https://a.b'].join('\n');
+  assert.deepEqual(parts(text).map(p => [p.title, p.level]), [[null, 0], ['Why so', 2], ['How', 3]]);
+  assert.ok(parts(text).every(p => p.text.includes('[1]: https://a.b')));
+  assert.deepEqual(parts(''), []);
 });
 test('a task is named by its project, also when nobody has added it', () => {
   const m = model(look);
@@ -26,6 +46,9 @@ test('subtasks stand under their task when it is open', () => {
   const m = model(look);
   assert.deepEqual(issues(m, 'ann/shop', new Set()).map(r => [r.task.number, r.kids]), [[1, 2]]);
   assert.deepEqual(issues(m, 'ann/shop', new Set([m.tasks[0].url])).map(r => [r.task.number, r.depth]), [[1, 0], [2, 1], [3, 1]]);
+  // What is done is one line with its number.
+  const some = model({ ...look, tasks: look.tasks.map(t => (t.number === 1 ? { ...t, done: 5 } : t)) });
+  assert.deepEqual(issues(some, 'ann/shop', new Set([some.tasks[0].url])).at(-1).made, 5);
   // Two issues that name each other as their parents end somewhere.
   const ring = model({ ...look, tasks: [task('shop', 1, 'a', { parent: 'https://github.com/ann/shop/issues/2' }), task('shop', 2, 'b', { parent: 'https://github.com/ann/shop/issues/1' }), task('shop', 3, 'c')] });
   assert.equal(issues(ring, 'ann/shop', new Set(ring.tasks.map(t => t.url))).length, 1);

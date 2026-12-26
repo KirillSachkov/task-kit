@@ -1,20 +1,20 @@
 // One task: its text, what is under it, what was said, and the way to give it to an agent.
 import { div } from 'gpui-kit';
 import { h_flex, v_flex, Scrollbar, ScrollHandle, TextView } from 'gpui-base';
-import { ago, doing, tint } from './model.js';
-import { button, caption, dot, empty, icon, iconButton, labels, live, pill, pressed, progress, spinner } from './parts.js';
-import { act, ask, browse, dark, openThread, outside, store, tell } from './store.js';
+import { ago, doing, parts } from './model.js';
+import { button, dot, empty, icon, iconButton, labels, live, pill, plain, pressed, progress, rule, signOf, spinner, still } from './parts.js';
+import { act, ask, browse, openThread, outside, store, tell } from './store.js';
 import { agoText, L } from './words.js';
 
 export class Detail {
   constructor(cx) {
-    Object.assign(this, { cx, url: null, whole: null, trail: [], busy: false, error: null, start: false, agent: null, tree: false, sure: false });
+    Object.assign(this, { cx, url: null, whole: null, trail: [], busy: false, error: null, start: false, agent: null, tree: false, sure: false, made: false, contents: false });
     this.kept = new Map();
     this.scroll = ScrollHandle.new();
   }
   open(url, back = true) {
     if (this.url && back && this.url !== url) this.trail.push(this.url);
-    Object.assign(this, { url, whole: this.kept.get(url) ?? null, error: null, start: false, sure: false, copied: false });
+    Object.assign(this, { url, whole: this.kept.get(url) ?? null, error: null, start: false, sure: false, copied: false, made: false, contents: false });
     this.scroll.scroll_to_item(0);
     this.load();
   }
@@ -32,6 +32,7 @@ export class Detail {
       try {
         const whole = await ask('task', { url });
         if (this.kept.size > 40) this.kept.clear();
+        whole.parts = parts(whole.body);
         this.kept.set(url, whole);
         if (this.url === url) this.whole = whole;
       } catch (e) {
@@ -78,7 +79,7 @@ export class Detail {
     // The list knows what was changed just now, the whole task what the list doesn't: a closed one, one of another project.
     const x = m.at.get(this.url) ?? this.whole?.task;
     const ref = x?.ref ?? this.url.split('/').slice(-3).join('/').replace('/issues/', '#');
-    const head = h_flex().h(44).flex_none().px(8).gap(2).items_center().border_b(1).border_color(t.border)
+    const head = h_flex().h(44).flex_none().px(8).gap(2).items_center().when(!this.whole, d => d.border_b(1).border_color(t.border))
       .child(iconButton(t, 'tk-back', 'chevron-left', L('Back', 'Назад'), () => this.back(), { size: 15 }))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(ref))
       .child(iconButton(t, 'tk-web', 'globe', L('Open on the page of tasks', 'Открыть на странице задач'), () => browse(this.url)))
@@ -87,9 +88,68 @@ export class Detail {
     if (this.error) body.push(h_flex().mx(16).mt(12).px(11).py(8).gap(8).items_start().rounded(8).border_1().border_color(t.border).bg(t.hover).text_size(12.5).line_height('18px').child(div().pt(5).child(dot(t.ansi1, 7))).child(div().flex_1().min_w(0).child(this.error)));
     if (x) body.push(...this.top(t, m, x), ...this.text(t, m));
     else if (!this.error) body.push(h_flex().p(20).child(spinner(16)));
-    return v_flex().size_full().min_h(0).child(head).child(div().flex_1().min_h(0).relative()
-      .child(v_flex().id('tk-task').absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).pb(28).children(body.map(b => div().w_full().flex_none().child(b))))
+    // Where each part of the task begins among what scrolls.
+    this.places = new Map(body.flatMap((b, i) => (b.part ? [[b.part, i]] : [])));
+    this.last = body.length - 1;
+    return v_flex().size_full().min_h(0).child(head).children(this.whole ? [this.ways(t)] : []).child(div().flex_1().min_h(0).relative()
+      .child(v_flex().id('tk-task').absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).pb(28).children(body.map(b => div().w_full().flex_none().child(b.el ?? b))))
       .child(Scrollbar.vertical('tk-task').absolute().inset_0()));
+  }
+  // Every part of the task by its name, always in sight.
+  ways(t) {
+    const w = this.whole;
+    const heads = w.parts.filter(p => p.title);
+    const way = (id, name, side = null) => still(h_flex().id(`tk-w-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7).text_size(12.5).text_color(t.muted).cursor_pointer()).hover(s => s.bg(t.hover).text_color(t.foreground)).active(s => s.opacity(0.65)).on_click(pressed(() => this.reach(id)))
+      .child(name).children(side === null ? [] : [div().text_color(t.dim).child(String(side))]);
+    const under = w.under.length;
+    return v_flex().flex_none().w_full().border_b(1).border_color(t.border)
+      .child(h_flex().w_full().h(36).px(8).pb(6).gap(1).items_center()
+        .children(under ? [way('under', L('Subtasks', 'Подзадачи'), `${w.under.filter(u => !u.open).length}/${under}`)] : [])
+        .child(way('text', L('Text', 'Описание')))
+        .children(w.comments.length ? [way('said', L('Comments', 'Комментарии'), w.comments.length + w.earlier)] : [])
+        .child(div().flex_1())
+        .children(heads.length > 1 ? [iconButton(t, 'tk-contents', 'contents', L('Contents of the text', 'Содержание текста'), () => (this.contents = !this.contents), { on: this.contents })] : []))
+      .children(this.contents ? [v_flex().id('tk-heads').w_full().max_h(260).overflow_y_scroll().pb(8).children(this.heads(t))] : []);
+  }
+  heads(t) {
+    const all = this.whole.parts;
+    const least = Math.min(...all.filter(p => p.title).map(p => p.level));
+    return all.flatMap((p, i) => (p.title ? [h_flex().id(`tk-h-${i}`).min_h(28).mx(8).pl(9 + (p.level - least) * 14).pr(9).py(4).items_center().rounded(6).flex_none().cursor_pointer().text_size(12.5).line_height('18px').text_color(p.level === least ? t.foreground : t.muted).hover(s => s.bg(t.hover)).on_click(pressed(() => {
+      this.contents = false;
+      this.reach(`h${i}`);
+    })).child(div().flex_1().min_w(0).child(p.title))] : []));
+  }
+  // A list only brings an item into sight with the smallest move, so it comes from below to stand at the top.
+  reach(part) {
+    const n = this.places.get(part);
+    if (n === undefined) return;
+    this.scroll.scroll_to_item(this.last);
+    this.cx.timer.after(16, () => {
+      this.scroll.scroll_to_item(n);
+      this.cx.notify();
+    });
+  }
+  // What is still to do comes first, what is done stays folded: a task may have dozens.
+  under(t) {
+    const { under } = this.whole;
+    if (!under.length) return [];
+    const [left, made] = [under.filter(u => u.open), under.filter(u => !u.open)];
+    const row = (u, i, all) => {
+      const el = h_flex().id(`tk-u-${u.id}`).mx(6).px(10).py(7).gap(9).items_start().rounded(8).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.open(u.url)))
+        .child(h_flex().h(19).flex_none().items_center().child(signOf(u))).child(div().flex_1().min_w(0).line_height('19px').when(!u.open, d => d.text_color(t.muted)).child(u.title))
+        .children(u.total ? [h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.muted).child(progress(t, u))] : [])
+        .children(store.threads[u.url] ? [h_flex().flex_none().h(19).items_center().child(live(t, store.threads[u.url]))] : u.open && u.status ? [h_flex().flex_none().h(19).items_center().text_size(12).text_color(t.dim).child(u.status)] : []);
+      return i < all.length - 1 ? v_flex().w_full().child(el).child(rule(t, 40)) : el;
+    };
+    return [
+      { part: 'under', el: this.title(t, L('Subtasks', 'Подзадачи'), h_flex().text_size(12).text_color(t.muted).child(progress(t, { done: made.length, total: under.length }))) },
+      ...left.map(row),
+      ...(made.length ? [plain(t, 'tk-made', L(`${made.length} done`, `Сделано ${made.length}`), () => (this.made = !this.made), icon(this.made ? 'chevron-down' : 'chevron-right', 13, t.dim)).mt(left.length ? 2 : 0)] : []),
+      ...(this.made ? made.map(row) : []),
+    ];
+  }
+  title(t, name, side = null) {
+    return v_flex().w_full().pt(14).child(div().h(1).mx(16).bg(t.border)).child(h_flex().h(40).px(16).gap(10).items_center().child(div().font_semibold().child(name)).children(side ? [side] : []));
   }
   top(t, m, x) {
     const thread = store.threads[x.url];
@@ -97,9 +157,9 @@ export class Detail {
     const parent = x.parent ? m.at.get(x.parent) : null;
     const facts = [
       div().flex_none().child(L(`by ${x.author}, ${agoText(ago(Date.parse(x.created)))} ago`, `${x.author}, ${agoText(ago(Date.parse(x.created)))} назад`)),
-      ...(x.open ? (x.column ? [h_flex().flex_none().gap(5).items_center().child(dot(tint(m.columns.find(c => c.name === x.column)?.color, dark()), 7)).child(x.column)] : []) : [div().flex_none().child(L('closed', 'закрыта'))]),
+      ...(x.open ? (x.column ? [h_flex().flex_none().gap(5).items_center().child(signOf(x, 13)).child(x.column)] : []) : [div().flex_none().child(L('closed', 'закрыта'))]),
       ...(x.status ? [div().id('tk-status').flex_none().tooltip(L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект')).child(x.status)] : []),
-      ...(x.total ? [progress(t, x)] : []), ...labels(t, x.labels, 8), ...x.who.map(w => div().flex_none().child(`@${w}`)),
+      ...labels(t, x.labels, 8), ...x.who.map(w => div().flex_none().child(`@${w}`)),
     ];
     const out = [
       ...(x.parent ? [h_flex().id('tk-up').mx(10).mt(10).px(6).h(26).gap(6).items_center().rounded(6).text_size(12.5).text_color(t.muted).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.open(x.parent))).child(icon('layers', 13)).child(div().min_w(0).truncate().child(L(`Part of “${parent?.title ?? x.parent.split('/').at(-1)}”`, `Часть задачи «${parent?.title ?? x.parent.split('/').at(-1)}»`)))] : []),
@@ -131,12 +191,10 @@ export class Detail {
     if (!w) return this.error ? [] : [h_flex().px(16).pt(18).child(spinner(14))];
     const md = (id, text) => TextView.markdown(id, text).raw_html(false).selectable(true).on_link_click(url => this.follow(url)).w_full().text_size(14).line_height('22px');
     return [
-      div().h(1).mx(16).mt(16).mb(6).bg(t.border),
-      w.body.trim() ? div().px(16).py(6).child(md(`tk-md-${this.url}`, w.body)) : empty(t, L('There is no text.', 'Текста нет.')),
-      ...(w.under.length ? [caption(t, `${L('Subtasks', 'Подзадачи')} · ${w.under.length}`), ...w.under.map(u => h_flex().id(`tk-u-${u.id}`).min_h(32).mx(6).px(10).py(5).gap(9).items_start().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(() => this.open(u.url)))
-        .child(div().pt(3).child(icon(u.open ? 'square' : 'check', 13, u.open ? t.dim : tint('GREEN', dark())))).child(div().flex_1().min_w(0).line_height('19px').when(!u.open, d => d.text_color(t.muted)).child(u.title))
-        .children(store.threads[u.url] ? [live(t, store.threads[u.url])] : u.open && u.status ? [div().flex_none().text_size(12).text_color(t.dim).child(u.status)] : []))] : []),
-      ...(w.comments.length ? [caption(t, `${L('Comments', 'Комментарии')} · ${w.comments.length + w.earlier}`)] : []),
+      ...this.under(t),
+      { part: 'text', el: this.title(t, L('Text', 'Описание')) },
+      ...(w.parts.length ? w.parts.map((p, i) => ({ part: `h${i}`, el: div().px(16).py(5).child(md(`tk-md-${this.url}-${i}`, p.text)) })) : [empty(t, L('There is no text.', 'Текста нет.')).pt(0)]),
+      ...(w.comments.length ? [{ part: 'said', el: this.title(t, L('Comments', 'Комментарии'), div().text_size(12).text_color(t.dim).child(String(w.comments.length + w.earlier))) }] : []),
       ...(w.earlier ? [empty(t, L(`${w.earlier} earlier ones are on GitHub.`, `Более ранние (${w.earlier}) – на GitHub.`))] : []),
       ...w.comments.map((c, i) => v_flex().px(16).py(8).gap(4).child(h_flex().gap(7).items_center().text_size(12).text_color(t.muted).child(div().font_medium().text_color(t.foreground).child(c.author)).children(c.stranger ? [div().text_color(t.working).child(L('a stranger', 'посторонний'))] : []).child(agoText(ago(Date.parse(c.at))))).child(md(`tk-cm-${this.url}-${i}`, c.text))),
     ];

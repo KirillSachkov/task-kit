@@ -1,5 +1,5 @@
 // The tasks in the browser, to look at and to give to an agent; agents record, move and close them. The page asks the program (src/ask.rs) the same questions as the tab in Herdr; model.js is the tab's own.
-import { ago, doing, filters, issues, model, search, sections, tint } from './model.js';
+import { ago, doing, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
 
 // The program writes its language into the page.
 const ru = document.documentElement.lang === 'ru';
@@ -24,14 +24,22 @@ const draw = name => {
   }
   return s;
 };
-const ICON = { right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'] };
+const ICON = { right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'], contents: ['M4 6h16', 'M8 12h12', 'M8 18h12'] };
+// How far a task is: the same signs as in the tab.
+const SIGNS = { later: '<circle cx="8" cy="8" r="6" stroke-dasharray="2.2 1.57"/>', next: '<circle cx="8" cy="8" r="6"/>', doing: '<circle cx="8" cy="8" r="6"/><path class="full" d="M8 4.500a3.500 3.500 0 0 1 0 7z"/>', waiting: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM7.100 4.200h1.800v4.800H7.100zM7.100 10.200h1.800v1.800H7.100z"/>', done: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM11.900 6.300 7.300 10.900 4.400 8l1.200-1.200 1.700 1.700 3.400-3.400z"/>' };
 const icon = (name, press, title, more = {}) => el('button.icon', { onclick: press, title, 'aria-label': title, ...more }, draw(name));
 
 // view: board | project. only: the project the board is narrowed to. repo: whose issues the second view shows. url: the task on the right.
-const state = { m: null, look: null, view: 'board', only: null, repo: null, open: new Set(), words: '', url: null, whole: null, kept: new Map(), threads: {}, busy: false, syncing: false, start: false, agent: null, tree: false, sure: false, error: null };
+const state = { m: null, look: null, view: 'board', only: null, repo: null, open: new Set(), words: '', url: null, whole: null, kept: new Map(), threads: {}, busy: false, syncing: false, start: false, agent: null, tree: false, sure: false, made: false, contents: false, column: null, error: null };
 const night = matchMedia('(prefers-color-scheme: dark)');
 const dot = color => el('span.dot', { style: `background:${color}` });
-const columnDot = c => dot(tint(c.color, night.matches));
+const mark = (name, color) => {
+  const s = el('span.sign', { style: `color:${tint(color, night.matches)}` });
+  s.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${SIGNS[name]}</svg>`;
+  return s;
+};
+const signOf = t => mark(...sign(t, state.m));
+const columnDot = c => (c.role ? mark(c.role, c.color) : dot(tint(c.color, night.matches)));
 
 async function ask(question, data = {}) {
   let r;
@@ -75,7 +83,7 @@ const live = thread => {
 };
 const bar = t => t.total > 0 && el('span', {}, el('span.bar', {}, el('b', { style: `width:${(100 * t.done) / t.total}%` })), `${t.done}/${t.total}`);
 const labels = (t, most) => [...t.labels.slice(0, most).map(([name, color]) => el('span', {}, dot(/^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'var(--dim)'), name)), t.labels.length > most && el('span', {}, `+${t.labels.length - most}`)];
-const facts = (t, { place = true, column = false } = {}) => el('div.facts', {}, el('span', {}, place ? t.place.split('/').at(-1) : `#${t.number}`), column && (t.column || !t.open) && el('span', {}, t.open ? t.column : L('closed', 'закрыта')), !place && t.status && el('span', {}, t.status), t.stranger && el('span.stranger', {}, L(`by ${t.author}`, `от ${t.author}`)), bar(t), labels(t, 2), el('span.late', {}, live(state.threads[t.url]) ?? when(t.at)));
+const facts = (t, { place = true, column = false, fold = null } = {}) => el('div.facts', {}, el('span', {}, place ? t.place.split('/').at(-1) : `#${t.number}`), column && (t.column || !t.open) && el('span', {}, t.open ? t.column : L('closed', 'закрыта')), !place && t.status && el('span', {}, t.status), t.stranger && el('span.stranger', {}, L(`by ${t.author}`, `от ${t.author}`)), fold ? el('button.fold', { 'aria-label': L('Subtasks', 'Подзадачи'), 'aria-expanded': fold.open, onclick: fold.press }, draw(fold.open ? 'down' : 'right'), bar(t)) : bar(t), labels(t, 2), el('span.late', {}, live(state.threads[t.url]) ?? when(t.at)));
 const at = url => (url ? `#/task/${encodeURIComponent(url)}` : '#/');
 const go = url => () => (location.hash = at(url));
 
@@ -90,21 +98,31 @@ const wide = matchMedia('(min-width: 761px)');
 function board(m) {
   // On a wide screen the columns stand as on GitHub, on a phone what waits comes first.
   const shown = m.columns.map(c => ({ ...c, tasks: c.tasks.filter(t => (!state.only || t.project === state.only) && (c.role === 'done' || t.open)) }));
-  return el('div.board', {}, (wide.matches ? shown : sections(m, state.only)).map(column));
+  return el('div.board', {}, (wide.matches ? shown : sections(m, state.only, state.column)).map(column));
 }
-const line = (t, more = {}, fold = null, depth = 0) => el('div.line', { style: `padding-left:${depth * 22}px` }, fold, el('button', { onclick: go(t.url), 'aria-current': t.url === state.url }, el('div.name', {}, t.title), facts(t, more)));
+// A task in a list with the light line under it; what is unfolded stands below, one line each.
+function rows(list, more = {}) {
+  return el('div.list', {}, list.map(({ task: t, depth, kids, open, made }) => {
+    const pad = { style: `padding-left:${8 + depth * 24}px` };
+    if (made) return el('div.line.small', pad, el('button', { onclick: go(t.url) }, el('span.sign.quiet', {}, draw('check')), el('span.name', {}, L(`${made} done`, `Сделано ${made}`))));
+    const fold = kids ? { open, press: () => {
+      open ? state.open.delete(t.url) : state.open.add(t.url);
+      render();
+    } } : null;
+    const open_ = { onclick: e => e.target.closest('.fold') || go(t.url)(), 'aria-current': t.url === state.url, 'data-url': t.url };
+    if (depth && !t.total) return el('div.line.small', pad, el('button', open_, signOf(t), el('span.name', {}, t.title), el('small', {}, live(state.threads[t.url]) ?? t.status ?? when(t.at))));
+    // A button may not hold a button, so this one is a link by its role.
+    return el('div.line', pad, el('div.press', { role: 'link', tabindex: 0, onkeydown: e => e.key === 'Enter' && e.target === e.currentTarget && go(t.url)(), ...open_ }, signOf(t), el('div', {}, el('div.name', {}, t.title), facts(t, { ...more, fold }))));
+  }));
+}
 function project(m) {
   if (!state.repo) return el('div.empty', {}, L('Add a project: task-kit project <folder>', 'Добавь проект: task-kit project <папка>'));
   const list = issues(m, state.repo, state.open);
-  if (!list.length) return el('div.empty', {}, L('No open issues.', 'Открытых задач нет.'));
-  return el('div.list', {}, list.map(({ task: t, depth, kids, open }) => line(t, { place: false, column: true }, kids ? el('button.fold', { 'aria-label': L('Subtasks', 'Подзадачи'), 'aria-expanded': open, onclick: () => {
-    open ? state.open.delete(t.url) : state.open.add(t.url);
-    render();
-  } }, draw(open ? 'down' : 'right')) : el('span.fold'), depth)));
+  return list.length ? rows(list, { place: false, column: true }) : el('div.empty', {}, L('No open issues.', 'Открытых задач нет.'));
 }
 function found(m) {
   const list = search(m, state.words).slice(0, 200);
-  return list.length ? el('div.list', {}, list.map(t => line(t, { column: true }, el('span.fold')))) : el('div.empty', {}, L('Nothing found among open tasks and the board.', 'Среди открытых задач и на доске ничего не нашлось.'));
+  return list.length ? rows(list.map(task => ({ task, depth: 0 })), { column: true }) : el('div.empty', {}, L('Nothing found among open tasks and the board.', 'Среди открытых задач и на доске ничего не нашлось.'));
 }
 function start() {
   if (state.look?.none !== 'board') return el('div.empty', {}, state.syncing || !state.look ? L('Asking GitHub…', 'Спрашиваю GitHub…') : L('GitHub has not answered yet.', 'GitHub ещё не ответил.'));
@@ -134,6 +152,15 @@ function render() {
     $('view').scrollTop = 0;
     render();
   }, [], { title: p.what ?? p.repo }))));
+  // On a phone the columns stand one under another, so their counts are the way between them.
+  const counts = m && !state.words && state.view === 'board' && !wide.matches ? tiles(m, state.only) : [];
+  if (!counts.some(c => c.id === state.column)) state.column = null;
+  $('tiles').hidden = !counts.length;
+  $('tiles').replaceChildren(...counts.map(c => el('button', { 'aria-pressed': c.id === state.column, onclick: () => {
+    state.column = c.id === state.column ? null : c.id;
+    $('view').scrollTop = 0;
+    render();
+  } }, el('b', {}, columnDot(c), String(c.n)), el('span', {}, c.name ?? L('No column', 'Без колонки')))));
   // What is drawn anew keeps its place.
   const places = [...$('view').querySelectorAll('.cards')].map(c => c.scrollTop);
   const focus = document.activeElement?.dataset?.url;
@@ -191,12 +218,12 @@ function task() {
   const held = document.activeElement?.dataset?.k;
   shown = url;
   const button = (kind, k, label, press, glyph) => el(`button.${kind}`, { onclick: press, disabled: Boolean(state.busy) || (k === 'go' && t.stranger && !state.sure), 'data-k': k }, state.busy && k === 'go' ? el('span.turn', {}, draw('turn')) : glyph && draw(glyph), label);
-  const out = [];
+  const [out, ways, heads] = [[], [], []];
   if (state.error) out.push(el('div.bad', { role: 'alert' }, state.error));
   if (t) {
     const thread = state.threads[url];
     if (t.parent) out.push(el('button.up', { onclick: go(t.parent) }, L('Part of ', 'Часть задачи '), `«${m.at.get(t.parent)?.title ?? `#${t.parent.split('/').at(-1)}`}»`));
-    out.push(el('h2', {}, t.title), el('div.facts', {}, el('span', {}, `${t.author}, ${when(Date.parse(t.created))}${L(' ago', ' назад')}`), t.open ? t.column && el('span', {}, columnDot(m.columns.find(c => c.name === t.column) ?? {}), t.column) : el('span', {}, L('closed', 'закрыта')), t.status && el('span', { title: L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект') }, t.status), t.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), bar(t), labels(t, 9)));
+    out.push(el('h2', {}, t.title), el('div.facts', {}, el('span', {}, `${t.author}, ${when(Date.parse(t.created))}${L(' ago', ' назад')}`), t.open ? t.column && el('span', {}, columnDot(m.columns.find(c => c.name === t.column) ?? {}), t.column) : el('span', {}, L('closed', 'закрыта')), t.status && el('span', { title: L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект') }, t.status), t.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), labels(t, 9)));
     if (thread) out.push(el('div.box.thread', {}, el('span.facts', { style: 'margin:0' }, live(thread)), el('span.gap', {}, L('The thread is open in Herdr', 'Тред открыт в Herdr'))));
     const agent = t.open && !thread && m.start && m.agents.length > 0;
     out.push(el('div.acts', {}, agent && button(state.start ? 'plain' : 'main', 'start', L('Give to an agent', 'Отдать агенту'), () => {
@@ -215,7 +242,6 @@ function task() {
       }))), m.start === 'herdr' && tick('tree', L('In a git worktree of its own', 'В отдельном worktree')), t.stranger && tick('sure', L(`${t.author} has no say in this repository. I have read the text and give it to the agent.`, `${t.author} – посторонний в этом репозитории. Текст прочитан, можно отдать агенту.`)),
         el('div.acts', {}, button('main', 'go', L('Start', 'Начать'), () => give(url, { agent: chosen, worktree: state.tree, stranger: state.sure })))));
     }
-    out.push(el('hr'));
     if (whole) {
       // The program has made this HTML itself: tags of the text are letters in it.
       const text = html => {
@@ -227,12 +253,46 @@ function task() {
         }
         return d;
       };
-      out.push(whole.body.trim() ? text(whole.body) : el('div.hint', {}, L('There is no text.', 'Текста нет.')));
-      if (whole.under.length) out.push(el('div.part', {}, el('small', {}, `${L('Subtasks', 'Подзадачи')} · ${whole.under.length}`), el('div.under', {}, whole.under.map(u => el(`button${u.open ? '' : '.shut'}`, { onclick: go(u.url) }, draw(u.open ? 'box' : 'check'), el('span', {}, u.title), el('small', {}, live(state.threads[u.url]) ?? (u.open ? (u.status ?? '') : '')))))));
-      if (whole.comments.length) out.push(el('div.part', {}, el('small', {}, `${L('Comments', 'Комментарии')} · ${whole.comments.length + whole.earlier}`)), whole.earlier > 0 && el('div.hint', {}, L(`${whole.earlier} earlier ones are on GitHub.`, `Более ранние (${whole.earlier}) – на GitHub.`)), ...whole.comments.map(c => el('div.said', {}, el('div', {}, el('b', {}, c.author), c.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), when(Date.parse(c.at))), text(c.text))));
+      const part = (id, name, side, ...kids) => el('section.part', { id: `part-${id}` }, el('h3', {}, name, side), ...kids);
+      const { under } = whole;
+      if (under.length) {
+        // What is still to do comes first, what is done stays folded: a task may have dozens.
+        const [left, made] = [under.filter(u => u.open), under.filter(u => !u.open)];
+        const row = u => el(`button${u.open ? '' : '.shut'}`, { onclick: go(u.url) }, signOf(u), el('span', {}, u.title), el('small', {}, bar(u), live(state.threads[u.url]) ?? (u.open ? (u.status ?? '') : '')));
+        out.push(part('under', L('Subtasks', 'Подзадачи'), el('div.facts', {}, bar({ done: made.length, total: under.length })), el('div.under', {}, left.map(row), made.length > 0 && el('button.shut', { 'data-k': 'made', 'aria-expanded': state.made, onclick: () => {
+          state.made = !state.made;
+          task();
+        } }, draw(state.made ? 'down' : 'right'), el('span', {}, L(`${made.length} done`, `Сделано ${made.length}`))), state.made && made.map(row))));
+        ways.push(['under', L('Subtasks', 'Подзадачи'), `${made.length}/${under.length}`]);
+      }
+      const body = whole.body.trim() ? text(whole.body) : el('div.hint', {}, L('There is no text.', 'Текста нет.'));
+      heads.push(...body.querySelectorAll('h1, h2, h3, h4'));
+      heads.forEach((h, i) => (h.id = `part-h${i}`));
+      out.push(part('text', L('Text', 'Описание'), null, body));
+      ways.push(['text', L('Text', 'Описание')]);
+      if (whole.comments.length) {
+        const n = whole.comments.length + whole.earlier;
+        ways.push(['said', L('Comments', 'Комментарии'), n]);
+        out.push(part('said', L('Comments', 'Комментарии'), el('i', {}, String(n)), whole.earlier > 0 && el('div.hint', {}, L(`${whole.earlier} earlier ones are on GitHub.`, `Более ранние (${whole.earlier}) – на GitHub.`)), ...whole.comments.map(c => el('div.said', {}, el('div', {}, el('b', {}, c.author), c.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), when(Date.parse(c.at))), text(c.text)))));
+      }
     }
   }
-  box.replaceChildren(el('header', {}, icon('x', go(null), L('Close', 'Закрыть')), el('span', {}, t?.ref ?? ''), icon('out', () => window.open(url, '_blank', 'noreferrer'), L('Open on GitHub', 'Открыть на GitHub'))), el('div.inner', {}, out.filter(Boolean)));
+  // Every part of the task by its name, always in sight.
+  const reach = id => () => {
+    if (state.contents) {
+      state.contents = false;
+      task();
+    }
+    const to = $(`part-${id}`);
+    if (to) box.scrollTo({ top: to.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.querySelector('.head').offsetHeight - 8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+  const least = Math.min(...heads.map(h => Number(h.tagName[1])));
+  const nav = ways.length > 0 && el('nav', { 'aria-label': L('Parts of the task', 'Разделы задачи') }, ways.map(([id, name, side]) => el('button', { onclick: reach(id), 'data-k': `way-${id}` }, name, side && el('i', {}, String(side)))), heads.length > 1 && icon('contents', () => {
+    state.contents = !state.contents;
+    task();
+  }, L('Contents of the text', 'Содержание текста'), { 'aria-expanded': state.contents, 'data-k': 'contents' }));
+  const list = state.contents && heads.length > 1 && el('div.heads', {}, heads.map((h, i) => el('button', { style: `padding-left:${10 + (Number(h.tagName[1]) - least) * 16}px`, onclick: reach(`h${i}`) }, h.textContent)));
+  box.replaceChildren(el('div.head', {}, el('header', {}, icon('x', go(null), L('Close', 'Закрыть')), el('span', {}, t?.ref ?? ''), icon('out', () => window.open(url, '_blank', 'noreferrer'), L('Open on GitHub', 'Открыть на GitHub'))), nav, list), el('div.inner', {}, out.filter(Boolean)));
   box.scrollTop = top;
   if (held) box.querySelector(`[data-k="${held}"]`)?.focus({ preventScroll: true });
 }
@@ -275,7 +335,7 @@ async function threads() {
 function route() {
   const url = location.hash.startsWith('#/task/') ? decodeURIComponent(location.hash.slice(7)) : null;
   if (url !== state.url) {
-    Object.assign(state, { url, whole: state.kept.get(url) ?? null, error: null, start: false, sure: false });
+    Object.assign(state, { url, whole: state.kept.get(url) ?? null, error: null, start: false, sure: false, made: false, contents: false });
     if (url) load(url);
   }
   render();

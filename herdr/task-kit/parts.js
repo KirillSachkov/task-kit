@@ -2,11 +2,11 @@
 import { div, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { shared } from 'herdr';
-import { doing, tint } from './model.js';
-import { dark } from './store.js';
+import { doing, sign, tint } from './model.js';
+import { dark, store } from './store.js';
 import { stateText } from './words.js';
 
-const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload'];
+const OURS = ['board', 'comet', 'open', 'globe', 'play', 'copy', 'reload', 'waiting', 'doing', 'next', 'later', 'done', 'contents'];
 export const FONT = () => shared('kit.font')?.ui ?? 'Geist';
 export const icon = (name, size = 14, color) => {
   const el = svg(`mods/${OURS.includes(name) ? 'task-kit' : 'workspace-chrome'}/${name}.svg`).size(size).flex_none();
@@ -20,6 +20,13 @@ export const pressed = press => (_e, cx) => {
   press(cx);
   cx.notify();
 };
+// What stands before a task in every list: how far it is.
+export const signOf = (task, size = 15) => {
+  const [name, color] = sign(task, store.m);
+  return icon(name, size, tint(color, dark()));
+};
+// Between two rows, from where their words begin.
+export const rule = (t, left) => div().h(1).ml(left).mr(16).bg(t.border);
 export const dot = (color, size = 8) => div().size(size).flex_none().rounded(size / 2).bg(color);
 
 export const iconButton = (t, id, glyph, label, press, { size = 14, on = false } = {}) =>
@@ -41,7 +48,6 @@ export const tab = (t, id, label, on, press) =>
   still(h_flex().id(id).h(36).gap(5).min_w(0).items_center().border_b(2).border_color(on ? t.foreground : '#00000000').text_color(on ? t.foreground : t.muted).cursor_pointer()).when(on, x => x.font_medium())
     .hover(s => s.text_color(t.foreground)).on_click(pressed(press)).child(div().min_w(0).truncate().child(label));
 export const empty = (t, text) => div().px(16).py(12).text_size(12.5).line_height('19px').text_color(t.dim).child(text);
-export const caption = (t, text) => h_flex().h(34).pl(16).pr(12).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(text.toUpperCase()));
 export const plain = (t, id, name, press, mark = null) => h_flex().id(id).min_h(30).mx(6).px(10).gap(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).on_click(pressed(press)).children(mark ? [mark] : []).child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(name));
 
 const LIVE = { works: ['#4493f8', '#0969da'], asks: ['#d29922', '#9a6700'], broke: ['#f85149', '#cf222e'], rests: ['#3fb950', '#1a7f37'] };

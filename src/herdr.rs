@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
 
 pub const MOD: &str = "task-kit";
 macro_rules! ours { ($($f:literal),*) => { [$(($f, include_str!(concat!("../herdr/task-kit/", $f)))),*] }; }
-const FILES: [(&str, &str); 15] = ours!["mod.json", "main.js", "panel.js", "detail.js", "parts.js", "store.js", "model.js", "words.js", "board.svg", "comet.svg", "open.svg", "globe.svg", "play.svg", "copy.svg", "reload.svg"];
+const FILES: [(&str, &str); 21] = ours!["mod.json", "main.js", "panel.js", "detail.js", "parts.js", "store.js", "model.js", "words.js", "board.svg", "comet.svg", "open.svg", "globe.svg", "play.svg", "copy.svg", "reload.svg", "waiting.svg", "doing.svg", "next.svg", "later.svg", "done.svg", "contents.svg"];
 
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum State { /// There is no herdr-kit on this computer.
