@@ -88,17 +88,19 @@ fn look(s: &Settings, have: Option<i64>) -> Result<Value> {
     v["missing"] = json!(ROLES.iter().filter(|r| ["doing", "waiting", "done"].contains(r) && k.columns.get(r).is_none()).collect::<Vec<_>>());
     v["failed"] = json!(k.failed);
     v["public"] = json!(k.public);
-    v["tasks"] = json!(k.tasks);
+    v["tasks"] = k.tasks.iter().map(|t| json!(kinds(s, t.clone()))).collect::<Vec<_>>().into();
     Ok(v)
 }
 
+/// The labels without the one of the state: the column beside them says the same.
+fn kinds(s: &Settings, mut t: Task) -> Task { let w = s.labels(&t.repo); t.labels.retain(|l| w.said(std::slice::from_ref(l)).is_empty()); t }
 fn whole(k: &Snapshot, repo: &str, n: u64, html: bool) -> Result<Value> {
     let v = github::issue(repo, n, Some(&k.board.id))?;
     let mut t = Task::of(&v).context("GitHub")?;
     if let Some(id) = v["card"]["id"].as_str() { t.card = Some(id.into()); t.column = v["card"]["fieldValueByName"]["name"].as_str().map(str::to_owned); }
     let said = |b: &Value| { let b = b.as_str().unwrap_or(""); if html { draw(b) } else { plain(b) } };
     Ok(json!({
-        "task": t, "public": v["public"], "body": said(&v["body"]),
+        "task": kinds(&Settings::read()?, t), "public": v["public"], "body": said(&v["body"]),
         "comments": v["said"]["nodes"].as_array().into_iter().flatten().map(|c| json!({ "author": c["author"]["login"].as_str().unwrap_or("ghost"), "at": c["createdAt"], "url": c["url"], "stranger": !matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")), "text": said(&c["body"]) })).collect::<Vec<_>>(),
         "earlier": v["said"]["totalCount"].as_u64().unwrap_or(0).saturating_sub(30),
         "under": v["subIssues"]["nodes"].as_array().into_iter().flatten().filter_map(Task::of).collect::<Vec<_>>(),

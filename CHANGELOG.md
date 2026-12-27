@@ -4,6 +4,13 @@ English · [Русский](CHANGELOG.ru.md)
 
 What changes for the people who use task-kit. The versions are [SemVer](https://semver.org): before 1.0 a minor version may change how things work.
 
+## [0.2.0] - 2026-12-27
+
+- The state of a task is a label in its project: `idea`, `todo`, `in-progress`, `waiting`. `task-kit label on` makes the labels in every project and gives them to the tasks that stand on the board. After that label and card move together, whoever moves them: an agent with nothing but `gh`, you on GitHub, a window, a command. A new Issue with such a label comes onto the board by itself. `task-kit label <meaning> <name>` takes other words, with `--project` for one project. Without `label on` everything stays as it was.
+- Common rules of tasks for all projects: `task-kit rules` shows which projects have them, `rules put` copies them, `check` names a copy that has gone apart and open Issues without a state.
+- The skill `work-tasks` is shorter and only leads the way: find the project by your list, read its rules, work by them. The rules stand in the project; `tasks.md` with rules for all is no longer needed. The setup brings a text of rules to start from. Keeping a board by hand, without the program, is no longer described: the label is enough.
+- The skill in Russian, for people: [docs/work-tasks.ru.md](docs/work-tasks.ru.md).
+
 ## [0.1.1] - 2026-12-27
 
 - The skill says plainly whose rules decide what: your one `tasks.md` for where tasks go and their states, the project's own rules for how its Issues are written and how work goes there. Nothing is set up inside a project.

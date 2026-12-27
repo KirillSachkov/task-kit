@@ -16,7 +16,7 @@ fn issue(v: &Value, all: &[Value]) -> Value {
         "repository": { "nameWithOwner": v["repo"] },
     })
 }
-fn card(v: &Value) -> Value { json!({ "id": format!("card-{}", v["id"].as_str().unwrap()), "isArchived": false, "project": { "id": "board" }, "fieldValueByName": if v["column"].is_null() { Value::Null } else { json!({ "name": v["column"] }) } }) }
+fn card(v: &Value) -> Value { json!({ "id": format!("card-{}", v["id"].as_str().unwrap()), "isArchived": false, "project": { "id": "board" }, "fieldValueByName": if v["column"].is_null() { Value::Null } else { json!({ "name": v["column"], "updatedAt": v["since"] }) } }) }
 /// A repository by its name in any case, or by the one it had before.
 fn repo<'a>(s: &'a Value, name: &str) -> Option<&'a Value> { s["repos"].as_array().unwrap().iter().find(|r| [&r["name"], &r["was"]].iter().any(|n| n.as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))) }
 fn done(v: Value) { println!("{}", json!({ "data": v })) }
@@ -24,7 +24,6 @@ fn fail(why: &str) -> ! { println!("{}", json!({ "data": null, "errors": [{ "mes
 
 fn main() {
     let at = env::var("FAKE_GH").expect("FAKE_GH");
-    let mut s: Value = serde_json::from_str(&fs::read_to_string(&at).expect("FAKE_GH")).expect("json");
     let mut q = String::new();
     std::io::stdin().read_to_string(&mut q).unwrap();
     let q: Value = serde_json::from_str(&q).unwrap();
@@ -33,6 +32,11 @@ fn main() {
     if text.contains(" comments(") && text.contains("comments{") { fail("Field 'comments' has an argument conflict") }
     if env::var("FAKE_GH_FAIL").is_ok_and(|f| f == name) { fail("it was told to fail") }
     if let Some(ms) = env::var("FAKE_GH_SLOW").ok().and_then(|m| m.parse().ok()) { std::thread::sleep(std::time::Duration::from_millis(ms)); }
+    // Changes come side by side, and GitHub loses none of them.
+    struct Held(String);
+    impl Drop for Held { fn drop(&mut self) { let _ = fs::remove_dir(&self.0); } }
+    let _held = text.starts_with("mutation").then(|| { let lock = format!("{at}.lock"); while fs::create_dir(&lock).is_err() { std::thread::sleep(std::time::Duration::from_millis(3)); } Held(lock) });
+    let mut s: Value = serde_json::from_str(&fs::read_to_string(&at).expect("FAKE_GH")).expect("json");
     let all = s["issues"].as_array().unwrap().clone();
     let board = |s: &Value| json!({ "id": "board", "title": s["board"]["title"], "url": s["board"]["url"], "public": false, "field": { "id": "field", "options": s["board"]["options"] } });
     let by = |id: &Value| all.iter().position(|x| &x["id"] == id);
@@ -101,13 +105,37 @@ fn main() {
         "Column" | "Off" => {
             let i = all.iter().position(|x| card(x)["id"] == v["card"]).unwrap();
             if name == "Off" { s["issues"][i]["card"] = false.into(); s["issues"][i]["column"] = Value::Null; }
-            else { s["issues"][i]["column"] = s["board"]["options"].as_array().unwrap().iter().find(|o| o["id"] == v["option"]).unwrap()["name"].clone(); }
+            else { s["issues"][i]["column"] = s["board"]["options"].as_array().unwrap().iter().find(|o| o["id"] == v["option"]).unwrap()["name"].clone(); s["issues"][i]["since"] = now.into(); }
             done(json!({ "x": { "clientMutationId": null }, "ok": true }));
         }
         "First" => { let i = all.iter().position(|x| card(x)["id"] == v["card"]).unwrap(); let l = s["issues"].as_array_mut().unwrap(); let x = l.remove(i); l.insert(0, x); done(json!({ "ok": true })); }
         "Close" | "Reopen" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["state"] = if name == "Close" { "CLOSED" } else { "OPEN" }.into(); s["issues"][i]["why"] = v["why"].clone(); done(json!({ "ok": true })); }
         "Delete" => { let i = by(&v["issue"]).unwrap(); let url = all[i]["url"].clone(); let l = s["issues"].as_array_mut().unwrap(); l.remove(i); for x in l.iter_mut().filter(|x| x["parent"] == url) { x["parent"] = Value::Null; } done(json!({ "ok": true })); }
         "Comment" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["comments"].as_array_mut().unwrap().push(json!(["ann", now, v["body"]])); done(json!({ "ok": true })); }
+        "Labels" => {
+            let Some(r) = crate::repo(&s, &format!("{}/{}", v["owner"].as_str().unwrap(), v["name"].as_str().unwrap())) else { fail("Could not resolve to a Repository") };
+            let l: Vec<Value> = r["labels"].as_array().into_iter().flatten().map(|l| json!({ "id": l, "name": l })).collect();
+            return done(json!({ "repository": { "id": r["name"], "labels": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": l } } }))
+        }
+        "NewLabel" => {
+            let r = s["repos"].as_array_mut().unwrap().iter_mut().find(|r| r["name"] == v["repo"]).unwrap();
+            if r["labels"].is_null() { r["labels"] = json!([]); }
+            r["labels"].as_array_mut().unwrap().push(v["name"].clone());
+            done(json!({ "createLabel": { "label": { "id": v["name"] } } }));
+        }
+        "Relabel" => {
+            let i = by(&v["issue"]).unwrap();
+            let x = &mut s["issues"][i];
+            let l = x["labels"].as_array_mut().unwrap();
+            l.retain(|l| !v["take"].as_array().unwrap().contains(&l[0]));
+            for n in v["put"].as_array().unwrap() { l.push(json!([n, "cccccc"])); }
+            for n in v["put"].as_array().unwrap() { x["labelled"][n.as_str().unwrap()] = now.into(); }
+            done(json!({ "ok": true }));
+        }
+        "Labelled" => {
+            let nodes: Vec<Value> = v["issues"].as_array().unwrap().iter().map(|id| json!({ "id": id, "timelineItems": { "nodes": all[by(id).unwrap()]["labelled"].as_object().into_iter().flatten().map(|(n, at)| json!({ "createdAt": at, "label": { "name": n } })).collect::<Vec<_>>() } })).collect();
+            return done(json!({ "nodes": nodes }))
+        }
         "NewBoard" => {
             s["board"] = json!({ "title": v["title"], "url": "https://github.com/users/ann/projects/2", "options": [{ "id": "o1", "name": "Todo", "color": "GREEN" }, { "id": "o2", "name": "In Progress", "color": "YELLOW" }, { "id": "o3", "name": "Done", "color": "PURPLE" }] });
             let mut b = board(&s);

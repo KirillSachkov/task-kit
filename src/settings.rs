@@ -21,13 +21,15 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub board: Option<Board>,
     /// A document for agents beside this file: what is a task here and where it goes.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub rules: Option<String>,
+    /// The labels that say where a task stands, by what they mean. None: only the board knows it.
+    #[serde(default, skip_serializing_if = "Columns::is_empty")] pub labels: Columns,
     #[serde(default)] pub projects: Vec<Project>,
     /// Lines of the person's own stay in the file.
     #[serde(flatten)] pub more: serde_json::Map<String, serde_json::Value>,
 }
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 pub struct Board { pub url: String, #[serde(default)] pub columns: Columns, #[serde(flatten)] pub more: serde_json::Map<String, serde_json::Value> }
-/// The columns by what they mean; a board may call them anything.
+/// The columns, or the labels, by what they mean; they may be called anything.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 pub struct Columns {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub idea: Option<String>,
@@ -46,6 +48,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub what: Option<String>,
     /// The board of the project itself, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub board: Option<String>,
+    /// Its own words for some of the labels.
+    #[serde(default, skip_serializing_if = "Columns::is_empty")] pub labels: Columns,
     #[serde(flatten)] pub more: serde_json::Map<String, serde_json::Value>,
 }
 impl Project {
@@ -53,6 +57,8 @@ impl Project {
 }
 
 pub const ROLES: [&str; 5] = ["idea", "todo", "doing", "waiting", "done"];
+/// The labels as they are made: what they mean, the name, the color, the words GitHub shows. Closed needs none.
+pub const LABELS: [(&str, &str, &str, &str); 4] = [("idea", "idea", "d4c5f9", "Written down, not decided yet"), ("todo", "todo", "1d76db", "Decided and described: an agent may take it"), ("doing", "in-progress", "fbca04", "An agent is at work"), ("waiting", "waiting", "d93f0b", "A person is needed: to answer, to do or to look")];
 impl Columns {
     fn slot(&mut self, role: &str) -> Option<&mut Option<String>> {
         Some(match role { "idea" => &mut self.idea, "todo" => &mut self.todo, "doing" => &mut self.doing, "waiting" => &mut self.waiting, "done" => &mut self.done, _ => return None })
@@ -67,6 +73,9 @@ impl Columns {
         Ok(())
     }
     pub fn forget(&mut self, role: &str) { if let Some(s) = self.slot(role) { *s = None; } }
+    pub fn is_empty(&self) -> bool { self == &Columns::default() }
+    /// The states an issue says it is in: one, when all is well. GitHub takes labels in any case for the same.
+    pub fn said(&self, labels: &[(String, String)]) -> Vec<&'static str> { ROLES.into_iter().filter(|r| self.get(r).is_some_and(|n| labels.iter().any(|l| l.0.to_lowercase() == n.to_lowercase()))).collect() }
     /// What a column means, by its name.
     pub fn role(&self, name: &str) -> Option<&'static str> { ROLES.into_iter().find(|r| self.get(r) == Some(name)) }
     /// The columns of a board somebody has made before: known names tell what they mean.
@@ -147,6 +156,13 @@ impl Settings {
     }
     pub fn rules(&self) -> Result<Option<PathBuf>> {
         Ok(self.rules.as_ref().and_then(|r| file().ok()?.parent().map(|d| d.join(r))).filter(|p| p.is_file()))
+    }
+    /// The labels of a project: its own words over those for all. Empty for a repository that is not in the list.
+    pub fn labels(&self, repo: &str) -> Columns {
+        let Some(p) = self.of_repo(repo) else { return Columns::default() };
+        let mut all = self.labels.clone();
+        for (r, ..) in LABELS { if let Some(n) = p.labels.get(r) { let _ = all.set(r, n); } }
+        all
     }
     pub fn of_repo(&self, repo: &str) -> Option<&Project> { self.projects.iter().find(|p| p.repo.eq_ignore_ascii_case(repo)) }
     pub fn project(&self, word: &str) -> Result<&Project> {

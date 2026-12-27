@@ -10,19 +10,21 @@ This repository is written for everybody. Code, tests, pictures and commits use 
 | --- | --- |
 | A question to GitHub | `src/github.rs`: GraphQL through `gh`, each question with a name |
 | What a task and the board are, what can be done to them | `src/tasks.rs` |
-| The board, the projects, what the columns mean | `src/settings.rs` |
+| The board, the projects, what the columns and labels mean | `src/settings.rs` |
+| The common rules of tasks and their copies in the projects | `src/rules.rs` |
 | Giving a task to an agent, the words it gets | `src/start.rs` |
 | A question of a window | `src/ask.rs`: one JSON question, one answer, the same for Herdr and the browser |
 | The page in the browser, its key | `src/web.rs`, `web/` |
 | The tab in Herdr | `src/herdr.rs`, `herdr/task-kit/`; the contract is “Tabs of other mods” in the `docs/architecture.md` of [herdr-kit](https://github.com/KirillSachkov/herdr-kit) |
 | Installing, updating, the skill | `src/life.rs`, `install.sh`, `install.ps1` |
-| What agents are told | `skill/work-tasks/`, with the `writing-for-agents` skill |
+| What agents are told | `skill/work-tasks/`, with the `writing-for-agents` skill; in Russian for people `docs/work-tasks.ru.md`, changed in the same commit |
 | Why it is so | [docs/decisions.md](docs/decisions.md) |
 
 ## Rules
 
 - A window looks, starts an agent, copies, and lets the person move, close and delete a task. Recording one and writing under it are commands for agents; deleting is not among them.
-- Statuses of issues, labels, subtasks and boards of a project are shown as they are. The program writes only its card, a comment, and the end of a task.
+- The program writes the card of a task, the label of its state when the settings name labels, a comment, and the end of a task. Other labels, statuses of issues, subtasks and boards of a project are shown as they are.
+- The label and the column are changed together, the label first (`stand`). What was changed apart comes together at the next reading of the board (`Snapshot::agree`): the later change wins.
 - Before a change the task is read from GitHub: what is kept may be old. The same answer brings the columns, for a name from before may belong to another one now. After it the kept answer is corrected in place, and an older answer still on its way does not undo it (`Snapshot::fetch`).
 - A press is shown before GitHub knows it (`effect`, `changed` in `model.js`) and taken back when GitHub refuses. In Herdr the tab carries it out: what an overlay waits for ends with the overlay.
 - A window draws what is kept at once and asks GitHub in the background.

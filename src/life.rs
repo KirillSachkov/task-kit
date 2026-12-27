@@ -3,7 +3,9 @@ use crate::{settings::{Local, Settings}, system};
 use anyhow::{Context, Result, bail};
 use std::{fs, path::PathBuf, process::Command};
 
-const SKILL: [(&str, &str); 3] = [("SKILL.md", include_str!("../skill/work-tasks/SKILL.md")), ("setup.md", include_str!("../skill/work-tasks/setup.md")), ("gh.md", include_str!("../skill/work-tasks/gh.md"))];
+const SKILL: [(&str, &str); 3] = [("SKILL.md", include_str!("../skill/work-tasks/SKILL.md")), ("setup.md", include_str!("../skill/work-tasks/setup.md")), ("rules.md", include_str!("../skill/work-tasks/rules.md"))];
+/// The files of the skill up to 0.1.1: an update takes the last one away.
+const BEFORE: [&str; 3] = ["SKILL.md", "setup.md", "gh.md"];
 pub const NAME: &str = "work-tasks";
 
 pub fn place() -> PathBuf {
@@ -60,7 +62,10 @@ fn sum(texts: impl Iterator<Item = String>) -> String {
 fn lies(dir: &std::path::Path) -> Option<String> {
     let at = dir.join(NAME);
     if fs::symlink_metadata(&at).is_err() { return None }
-    Some(sum(SKILL.iter().map(|(n, _)| fs::read_to_string(at.join(n)).unwrap_or_default())))
+    let of = |names: &[&str]| sum(names.iter().map(|n| fs::read_to_string(at.join(n)).unwrap_or_default()));
+    let old = of(&BEFORE);
+    if at.join(BEFORE[2]).is_file() && Local::read().is_ok_and(|l| l.skill.as_ref() == Some(&old)) { return Some(old) }
+    Some(of(&SKILL.map(|s| s.0)))
 }
 pub fn skill_state() -> Result<Skill> {
     let now = sum(SKILL.iter().map(|(_, b)| (*b).to_owned()));
@@ -72,6 +77,7 @@ pub fn skill_state() -> Result<Skill> {
         else if have.iter().any(|h| h.as_ref() != Some(&now)) { Skill::Old } else { Skill::On })
 }
 pub fn skill_put() -> Result<()> {
+    if skill_state()? == Skill::Old { for d in folders() { let _ = fs::remove_file(d.join(NAME).join(BEFORE[2])); } }
     for d in folders() { for (n, b) in SKILL { system::write(&d.join(NAME).join(n), b.as_bytes())?; } }
     let mut b = Local::read()?;
     b.skill = Some(sum(SKILL.iter().map(|(_, b)| (*b).to_owned())));

@@ -1,6 +1,6 @@
 //! The tasks: what GitHub said last, kept beside for the windows, and what can be done to a task.
-//! A card on the board is the person's task. How a project splits it, labels it and moves its own statuses belongs to the project: that is shown and never changed.
-use crate::{github, settings::{Columns, Settings, repo_of}, system};
+//! A card on the board is the person's task. Where it stands is said by its label, when the settings name labels, and by the column of its card: both are changed together. Everything else of a project, its other labels, statuses and subtasks, is shown and never changed.
+use crate::{github, settings::{Columns, LABELS, Settings, repo_of}, system};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,6 +19,8 @@ pub struct Task {
     pub done: u64, pub total: u64, pub comments: u64,
     /// Its card and the column, when it stands on the board.
     pub card: Option<String>, pub column: Option<String>,
+    /// When it came into that column.
+    #[serde(default)] pub since: Option<String>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Option_ { pub id: String, pub name: String, pub color: String }
@@ -49,10 +51,10 @@ impl Task {
             who: v["assignees"]["nodes"].as_array().into_iter().flatten().map(|l| word(&l["login"])).collect(),
             created: word(&v["createdAt"]), updated: word(&v["updatedAt"]), parent: v["parent"]["url"].as_str().map(str::to_owned),
             done: v["subIssuesSummary"]["completed"].as_u64().unwrap_or(0), total: v["subIssuesSummary"]["total"].as_u64().unwrap_or(0), comments: v["comments"]["totalCount"].as_u64().unwrap_or(0),
-            card: None, column: None,
+            card: None, column: None, since: None,
         })
     }
-    fn stands(&mut self, card: &Value) { if let Some(id) = card["id"].as_str() { self.card = Some(id.into()); self.column = card["fieldValueByName"]["name"].as_str().map(str::to_owned); } }
+    fn stands(&mut self, card: &Value) { if let Some(id) = card["id"].as_str() { self.card = Some(id.into()); let v = &card["fieldValueByName"]; self.column = v["name"].as_str().map(str::to_owned); self.since = v["updatedAt"].as_str().map(str::to_owned); } }
 }
 
 fn cache() -> PathBuf { system::cache_dir().join("tasks.json") }
@@ -77,6 +79,7 @@ impl Snapshot {
     pub fn fetch(s: &Settings) -> Result<Snapshot> {
         let from = system::now();
         let mut k = Snapshot::fetch_only(s, false)?;
+        k.agree(s);
         let _held = system::hold(&system::cache_dir())?;
         if let Some(was) = Snapshot::kept(s) {
             for (url, at) in was.touched.iter().filter(|x| *x.1 >= from) {
@@ -86,6 +89,46 @@ impl Snapshot {
         }
         k.keep()?;
         Ok(k)
+    }
+    /// An agent changes the label, a person drags the card on GitHub: here the two come together, and the later change wins. A task with a label gets its card, a card without a label gets the label of its column.
+    fn agree(&mut self, s: &Settings) {
+        let mut both = vec![];
+        let mut steps: Vec<(usize, &'static str, bool)> = vec![];
+        for (i, t) in self.tasks.iter().enumerate().filter(|(_, t)| t.open && t.parent.is_none()) {
+            let words = s.labels(&t.repo);
+            if words.is_empty() { continue }
+            let stands = t.column.as_deref().and_then(|c| self.columns.role(c));
+            match (&words.said(&t.labels)[..], stands) {
+                ([], Some(c)) if c != "done" => steps.push((i, c, true)),
+                // A column without a meaning is the person's own.
+                ([_], None) if t.column.is_some() => {}
+                ([l], None | Some("done")) => steps.push((i, l, false)),
+                ([l], Some(c)) if *l != c => both.push((i, *l, c, words.get(l).unwrap_or_default().to_lowercase())),
+                _ => {}
+            }
+        }
+        if !both.is_empty() { match github::labelled(&both.iter().map(|b| self.tasks[b.0].id.as_str()).collect::<Vec<_>>()) {
+            Ok(times) => for (i, l, c, name) in both {
+                let t = &self.tasks[i];
+                let at = times.iter().filter(|x| x.0 == t.id && x.1.to_lowercase() == name).map(|x| x.2.as_str()).max();
+                let column = at < t.since.as_deref();
+                steps.push((i, if column { c } else { l }, column));
+            },
+            Err(e) => self.failed.push((self.board.title.clone(), format!("{e:#}"))),
+        } }
+        steps.retain(|x| x.2 || self.columns.get(x.1).is_some());
+        // The keys of the labels once for a repository, then a few changes side by side.
+        let mut keys: BTreeMap<String, Result<Keys, String>> = BTreeMap::new();
+        for (i, _, label) in &steps { let r = &self.tasks[*i].repo; if *label && !keys.contains_key(r) { keys.insert(r.clone(), Keys::of(r, &s.labels(r)).map_err(|e| format!("{e:#}"))); } }
+        for part in steps.chunks(8) {
+            let (k, keys) = (&*self, &keys);
+            let done: Vec<(usize, Result<Task>)> = thread::scope(|x| part.iter().map(|&(i, role, label)| (i, x.spawn(move || {
+                let mut t = k.tasks[i].clone();
+                if label { keys[&t.repo].as_ref().map_err(|e| anyhow::anyhow!("{e}"))?.mark(&mut t, Some(role))?; } else { place(k, &mut t, k.columns.get(role).context("column")?)?; }
+                Ok(t)
+            }))).collect::<Vec<_>>().into_iter().map(|(i, h)| (i, h.join().expect("agree"))).collect());
+            for (i, r) in done { match r { Ok(t) => self.tasks[i] = t, Err(e) => { let r = self.tasks[i].repo.clone(); if !self.failed.iter().any(|f| f.0 == r) { self.failed.push((r, format!("{e:#}"))); } } } }
+        }
     }
     /// The same for a part of the projects or with the closed ones: the windows don't get it.
     pub fn fetch_only(s: &Settings, closed: bool) -> Result<Snapshot> {
@@ -210,6 +253,45 @@ impl Note<'_> {
         Ok(text)
     }
 }
+/// The labels of one repository that say where a task stands, with their keys on GitHub.
+pub struct Keys { words: Columns, ids: Vec<(String, String)>, pub made: Vec<String> }
+impl Keys {
+    /// A label that is not there yet is made.
+    pub fn of(repo: &str, words: &Columns) -> Result<Keys> {
+        let mut k = Keys { words: words.clone(), ids: vec![], made: vec![] };
+        if words.is_empty() { return Ok(k) }
+        let (id, all) = github::labels(repo)?;
+        for (role, _, color, what) in LABELS { if let Some(n) = words.get(role) {
+            let there = all.iter().find(|l| l.0.to_lowercase() == n.to_lowercase()).map(|l| l.1.clone());
+            let key = match there { Some(key) => key, None => { k.made.push(n.to_owned()); github::new_label(&id, n, color, what)? } };
+            k.ids.push((n.to_lowercase(), key));
+        } }
+        Ok(k)
+    }
+    fn mark(&self, t: &mut Task, role: Option<&str>) -> Result<()> {
+        let want = role.and_then(|r| self.words.get(r)).map(str::to_lowercase);
+        let key = |n: &str| self.ids.iter().find(|i| i.0 == n).map(|i| i.1.as_str());
+        let has: Vec<String> = t.labels.iter().map(|l| l.0.to_lowercase()).filter(|n| key(n).is_some()).collect();
+        let take: Vec<&str> = has.iter().filter(|n| Some(*n) != want.as_ref()).filter_map(|n| key(n)).collect();
+        let put: Vec<&str> = want.iter().filter(|w| !has.contains(w)).filter_map(|w| key(w)).collect();
+        if take.is_empty() && put.is_empty() { return Ok(()) }
+        github::relabel(&t.id, &take, &put)?;
+        t.labels.retain(|l| key(&l.0.to_lowercase()).is_none());
+        if let Some((_, n, color)) = role.and_then(|r| Some((r, self.words.get(r)?, LABELS.iter().find(|l| l.0 == r)?.2))) { t.labels.push((n.to_owned(), color.to_owned())); }
+        Ok(())
+    }
+}
+/// The label of the state a task goes to. None takes it away: the task leaves the board. Closed has no label, the last one stays and means nothing.
+fn mark(t: &mut Task, role: Option<&str>) -> Result<()> {
+    let words = Settings::read()?.labels(&t.repo);
+    if words.is_empty() || words.said(&t.labels) == role.into_iter().collect::<Vec<_>>() { return Ok(()) }
+    Keys::of(&t.repo, &words)?.mark(t, role)
+}
+/// The label first: when the second step fails, the next reading of the board brings the card after it.
+fn stand(k: &Snapshot, t: &mut Task, name: &str) -> Result<()> {
+    if let Some(r) = k.columns.role(name).filter(|r| *r != "done") { mark(t, Some(r))?; }
+    place(k, t, name)
+}
 /// Puts a task into a column, onto the board when it isn't there; a closed one is opened again.
 pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: &Note) -> Result<Task> {
     let (mut t, open) = fresh(k, repo, n)?;
@@ -218,7 +300,7 @@ pub fn mv(k: &mut Snapshot, repo: &str, n: u64, to: &str, note: &Note) -> Result
     let note = note.allowed(&t.repo, open)?;
     let was = t.open;
     if !t.open { github::reopen(&t.id)?; t.open = true; }
-    place(k, &mut t, &name)?;
+    stand(k, &mut t, &name)?;
     if let Some(text) = note { github::comment(&t.id, text)?; t.comments += 1; }
     k.settle(&t, was)?;
     Ok(t)
@@ -280,8 +362,9 @@ pub fn delete(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
 /// Takes the card away; the issue stays.
 pub fn off(k: &mut Snapshot, repo: &str, n: u64) -> Result<Task> {
     let (mut t, _) = fresh(k, repo, n)?;
+    mark(&mut t, None)?;
     if let Some(c) = &t.card { github::off(&k.board.id, c)?; }
-    (t.card, t.column) = (None, None);
+    (t.card, t.column, t.since) = (None, None, None);
     k.learn(&t, None)?;
     Ok(t)
 }
@@ -295,7 +378,7 @@ pub fn add(k: &mut Snapshot, s: &Settings, project: &str, title: &str, body: &st
     if open && !public { let r = &p.repo; bail!(l!("Everybody can read {r}. When the text holds nothing private, repeat with --public", "{r} открыт для всех. Если в тексте нет личного, повтори с --public")) }
     let mut t = Task::of(&github::create(&id, title.trim(), body)?).context("GitHub")?;
     // The issue is there already: losing its address would make a second one.
-    place(k, &mut t, &name).with_context(|| { let u = &t.url; l!("The task is made, {u}, but it is not on the board", "Задача создана, {u}, но на доску не попала") })?;
+    stand(k, &mut t, &name).with_context(|| { let u = &t.url; l!("The task is made, {u}, but it is not on the board", "Задача создана, {u}, но на доску не попала") })?;
     k.learn(&t, None)?;
     Ok(t)
 }
@@ -307,14 +390,19 @@ pub fn transfer(k: &mut Snapshot, s: &Settings, repo: &str, n: u64, project: &st
     let (id, open, _) = github::repo(&p.repo, Some(&k.board.id))?;
     if open && !public { let r = &p.repo; bail!(l!("Everybody can read {r}, the comments too. When there is nothing private, repeat with --public", "{r} открыт для всех, комментарии тоже станут видны. Если там нет личного, повтори с --public")) }
     let mut t = Task::of(&github::transfer(&was.id, &id)?).context("GitHub")?;
-    if let Some(c) = &was.column { place(k, &mut t, c)?; }
+    if let Some(c) = &was.column { stand(k, &mut t, c)?; }
     k.learn(&t, Some(&was.url))?;
     Ok(t)
 }
 
+/// The open tasks of the projects with labels that say no state, or several.
+pub fn unsaid<'a>(k: &'a Snapshot, s: &'a Settings) -> impl Iterator<Item = (&'a Task, usize)> {
+    k.tasks.iter().filter(|t| t.open && t.parent.is_none()).filter_map(|t| { let w = s.labels(&t.repo); let n = w.said(&t.labels).len(); (!w.is_empty() && n != 1).then_some((t, n)) })
+}
 /// What disagrees between the board and the issues.
-pub fn check(k: &Snapshot) -> Vec<String> {
+pub fn check(k: &Snapshot, s: &Settings) -> Vec<String> {
     let mut out = vec![];
+    for (t, n) in unsaid(k, s) { let (u, title) = (&t.url, &t.title); out.push(if n == 0 { l!("no label says where it stands: {u}  {title}", "нет метки состояния: {u}  {title}") } else { l!("several labels of a state: {u}  {title}", "несколько меток состояния: {u}  {title}") }); }
     for r in ["doing", "waiting", "done"] { if k.columns.get(r).is_none() { let means = match r { "doing" => l!("work goes on", "идёт работа"), "waiting" => l!("the person is needed", "нужен человек"), _ => l!("closed", "закрыто") }; out.push(l!("No column means “{means}”: task-kit column {r} \"<name>\"", "Ни одна колонка не значит «{means}»: task-kit column {r} \"<название>\"")); } }
     let done = k.columns.get("done");
     for t in k.tasks.iter().filter(|t| t.card.is_some()) {

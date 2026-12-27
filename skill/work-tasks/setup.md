@@ -1,78 +1,60 @@
 # Setting up
 
-The skill brings the steps, the person decides how they keep tasks. Setting up means writing that down once, in one `tasks.md` for all projects, and making the place it describes. The projects get no file for this: how work goes there stands in their own rules.
+Three texts, each in its own place:
 
-Done when `tasks.md` holds every choice below, the person has seen it, and a new chat in another project answers “what are my tasks?”.
+1. **Rules** in every project: the states of a task and who does what.
+2. **The list of projects**: which tasks belong where.
+3. **One line in the person's general instructions**, so that every chat finds the skill and the list.
+
+Done when all three are there, the labels exist, and a new chat in another folder records a task into the right project.
 
 ## 1. Look
 
-What they have already: an earlier `tasks.md`, boards (`gh project list --owner @me`), open Issues, a list in a file or another app; the projects they work in and who can read each (`gh repo view REPO --json visibility`); whether `gh` is logged in (`gh auth status`) and `task-kit version` answers. Boards that belong to a project stay as they are.
+The projects the person works in, who can read each (`gh repo view REPO --json visibility`), the labels and rules for Issues they have already (`docs/agents/issue-tracker.md`, `AGENTS.md`), open Issues, lists kept elsewhere, `gh auth status`, `task-kit version`.
 
 ## 2. Agree
 
-Show the default as one short table, with what you found put into it, and ask what they want otherwise. One message, one answer: a plain yes takes the default.
+One message: what you found, your proposal for each row, one answer from the person.
 
-| Choice | Default | Other ways |
+| Choice | Propose | Or |
 | --- | --- | --- |
-| Where a task lives | An Issue of the project where the result appears; a personal matter or work on several projects – one private repository, usually `home` | [A file](#a-file-instead-of-github), without GitHub |
-| Where they are seen together | One private board for all projects | Only the lists of Issues; a board in each project; one board, while some projects keep their own beside it |
-| States | Ideas, To do, In progress, Waiting for me, Done | Fewer, or their own names. “Waiting for me” is worth keeping: it shows where work stands because of them |
-| Ideas | A column of the board | Pages of their knowledge base; not kept |
-| Recorded unasked | Nothing: you propose at the end of the answer | What they name |
-| Subtasks | Only by the person's word or the process of a project | What they name |
-| Who ends a task | The person accepts | Kinds of work you may end yourself |
+| Which projects | Those they work in now | Fewer: the rest join later |
+| Where do personal matters go | A private repository `home`; make it when there is none | One of the projects |
+| Rules | The same in every project, from [rules.md](rules.md) | A project with an order of its own keeps it, and only the list knows it |
+| The words for the states | `idea`, `todo`, `in-progress`, `waiting` | The labels they use already |
+| One board over all projects | The program `task-kit`: it keeps the card where the label says, opens in the browser and shows what waits for them | Labels alone: GitHub shows them all under `https://github.com/issues?q=is:open+user:ME+label:waiting` |
 
-## 3. Write `tasks.md`
+A plain yes takes the proposals and allows the steps below.
 
-In their language, in the repository for personal matters or beside their notes. Only choices and facts, for the mechanics stand in the skill:
+## 3. Rules into the projects
 
-```markdown
-# How I keep tasks
+For each project: the text from [rules.md](rules.md) with the agreed changes into `docs/agents/issue-tracker.md`, a file that is there keeps its own words below it, and one line in `AGENTS.md` or `CLAUDE.md`: “Tasks and ideas are Issues, their labels and rules: `docs/agents/issue-tracker.md`.” Skills in the project that speak of labels by other names get a line that says which is which. Then the labels: `gh label create`, or `gh label edit OLD --name NEW` for one that means the same, so that its Issues keep it. Commit by the project's own way of delivery.
 
-- Board: https://github.com/users/OWNER/projects/NUMBER, one for all projects.
-- A task is an Issue of the project where the result appears. A personal matter, or several projects at once: home.
-- States: Ideas – not decided yet. To do – decided, the upper one is next. In progress. Waiting for me – I have to answer or look. Done – I accepted.
-- One request is one task. Subtasks only when I ask or the process of the project makes them.
-- Record only when I ask. What you noticed, propose at the end of the answer.
+## 4. The list of projects
 
-| Project | Which tasks belong here | Its own way |
-| --- | --- | --- |
-| home | Personal matters, several projects at once | |
-| shop | Changes of the shop | Everybody reads it: no money, no names |
-| site | Texts and pages | Has a board of its own: ADDRESS |
-```
-
-With the program the board and which tasks belong where live in its settings. Leave these out of `tasks.md`, and keep what a project has of its own as a line: “site has a board of its own: ADDRESS”.
-
-## 4. Make the place
-
-- **By hand**, with nothing installed: the board from [gh.md](gh.md#make-the-board). The person can use it on GitHub, from a phone too.
-- **With `task-kit`**, a program for one board over all projects: one command for each step, the page in the browser, a check of the board. Offer it, say what it adds, install after their yes: https://github.com/KirillSachkov/task-kit/blob/main/INSTALL.md. Then [connect it](#connect-task-kit).
-
-Each step that changes something on GitHub needs their yes; one yes to the whole plan is enough. Without a login the person runs `gh auth login -s project`; when only the right `project` is missing, `gh auth refresh -s project`. Both open the browser, so it is their hand.
+- **With `task-kit`**: install it by https://github.com/KirillSachkov/task-kit/blob/main/INSTALL.md, then
+  1. `task-kit board new`, or `task-kit board ADDRESS` for one they have. `task-kit column` shows what its columns mean; correct a wrong guess: `task-kit column waiting "In review"`.
+  2. `task-kit project FOLDER --what "which tasks belong here"` for each, in a few words that tell it from its neighbours. The one for personal matters says that it takes whatever fits nowhere else.
+  3. `task-kit label on` turns the labels on, makes the missing ones and gives each card the label of its column. Another word: `task-kit label todo ready`, with `--project P` for one project.
+  4. `task-kit use FILE` keeps the board and the list in a file of their own repository. The common rules as a text beside it, `"rules": "task-rules.md"` in that file: then `task-kit rules put P…` copies them into the projects and `task-kit check` names a copy that differs.
+- **Without it**: a file `tasks.md` in the repository for personal matters, a table with the project, its repository, its folder and which tasks belong there.
 
 ## 5. Lead the agents to it
 
-One line in the instructions the person's agents read in every project (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or the one file these lead to), in the language of that file, with their yes: “My tasks and ideas: skill `work-tasks`, my rules are in PATH/tasks.md.” Without it a new chat finds neither. The rules themselves stay in `tasks.md`. The skill itself: `task-kit skill` puts it for all agents; when a library keeps their skills (`skl`), add it there instead.
+One line in the instructions the agents read in every project (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or the file these lead to), in its language, shown to the person first: “My tasks and ideas: skill `work-tasks`; the projects are listed by `task-kit projects`”, or in the file from step 4. The skill for all agents: `task-kit skill`, or the library that keeps their skills.
 
-Then the old tasks: list what is open, propose for each – onto the board, stays only in the project, close – and do what they confirm.
+## 6. What is there already
 
-## A file instead of GitHub
+List the open Issues without a state and propose one for each: a label, or closing. Put the labels after their yes.
 
-`tasks-list.md` beside `tasks.md`: a heading for each state, a line for each task, `- **title** · project · why, conditions, links`. Moving a task is moving its line; one that waits says what for; a finished one goes under Done with the date and the result. Every step of the skill holds, with an edit of this file as its command.
+## Without GitHub
 
-## Connect task-kit
-
-1. **The board.** `task-kit board <address>` takes the one they have, `task-kit board new` makes a private one with five columns.
-2. **The columns.** `task-kit column` prints what each means. Correct a wrong guess, or name one it did not know: `task-kit column waiting "In review"`. The board keeps its own names. “waiting” must exist, and “idea” when they keep ideas here: propose to add a missing one on GitHub.
-3. **The projects.** For each folder they work in `task-kit project <folder> --what "which tasks belong here"`: a few words that tell it from its neighbours. One is for personal matters and says so. When there is none, propose `gh repo create home --private --clone`.
-4. **Their own file.** `task-kit use <folder or file>` keeps the board and the projects in their repository, so that other computers and agents read the same. `"rules": "tasks.md"` in that file leads `task-kit rules` to `tasks.md` beside it.
-5. Show it: `task-kit open`.
+The skill needs only that the rules of a project say where its tasks are. A file: `docs/tasks.md` with a heading for each state and a line for each task; to move a task is to move its line. GitLab, Linear or another tracker: the rules name the place, the states and the commands. The board of `task-kit` shows GitHub only.
 
 ## Change and remove
 
-- Another rule: edit `tasks.md`, the next chat works by it.
+- A rule for all projects: change the common text, then every copy; `task-kit rules put` does it. A rule of one project: below its second mark.
+- A project off the list: `task-kit project drop P`. Its tasks and rules stay.
 - The tab in Herdr: `task-kit herdr`, away with `off`. The language: `task-kit lang ru`. The newest version: `task-kit upgrade`.
-- A project off the list: `task-kit project drop <name>`. Its repository and tasks stay.
-- `task-kit start` works through herdr-kit. Another program takes its place in `config.json`, in `~/.config/task-kit` or `%APPDATA%\task-kit`: `"start": ["my-program", "--in", "{folder}", "--agent", "{agent}"]`, also `{title}` and `{url}`; the words for the agent come to its input.
-- `task-kit uninstall` takes away the program, its settings and the skill it has put. `tasks.md`, the board and the tasks stay.
+- Agents are started through herdr-kit. Another program instead: `"start": ["my-program", "--in", "{folder}", "--agent", "{agent}"]` in `config.json`, in `~/.config/task-kit` or `%APPDATA%\task-kit`, also `{title}` and `{url}`; the words for the agent come to its input.
+- `task-kit uninstall` takes away the program, its settings and the skill it has put. The rules, the board and the tasks stay.

@@ -1,82 +1,66 @@
 ---
 name: work-tasks
-description: The person's own tasks and ideas across all their projects, by default Issues with one board on GitHub. Use to record one («запиши задачу», «запиши идею», “add a task”), to say what they have or what waits for them («мои задачи», «какие у меня идеи», «что ждёт меня»), to start one or give it to another agent («делаем задачу», «возьми следующую», «пусть codex сделает shop#16»), when work on such a task needs them or is ready to look at, and to set up, change or open the way tasks are kept («настрой задачи», «покажи доску»).
+description: The person's tasks and ideas across all their projects. Use to record one («запиши задачу», «запиши идею», “add a task”), to say what they have or what waits for them («мои задачи», «какие у меня идеи», «что ждёт меня»), to start one or give it to another agent («делаем задачу», «возьми следующую», «пусть codex сделает shop#16»), when work on such a task needs them or is ready to look at, and to set up, change or open the way tasks are kept («настрой задачи», «покажи доску»).
 ---
 
 # Tasks
 
-A **task** is one thing the person wants done. An **idea** is the same thing before they have decided: it waits and grows – words, links, answers – until they say “do it”, then moves on with its whole history. One thing is one record, however large. Several records come from several things the person named.
+A task is kept in the project where its result appears, by the rules of that project. This page is only the way there. Two places hold the rest:
 
-**The default**, which this page describes: a task is an Issue of the project where its result appears, and one board on GitHub shows the tasks of all projects. The commands are those of the program `task-kit`; without it take the same steps from [gh.md](gh.md).
-
-## Whose rules
-
-This page gives the steps. Two others decide, and each wins over it in its own matter:
-
-| Matter | Who decides |
+| Question | Answer |
 | --- | --- |
-| Where a task goes, its states, what happens to ideas, what you may do unasked | **The person**, in `tasks.md`: one file for all their projects. Read it before the first step. `task-kit rules` prints its path; without the program their general instructions name it |
-| How an Issue is written and labelled, how the work is planned, split, checked and delivered | **The project**, in its `AGENTS.md` and the pages that names |
+| **Which project?** | The person's list of projects: which tasks belong where, and the one for personal matters and whatever fits nowhere else. `task-kit projects`, or the file their general instructions name |
+| **How is it kept there?** | The rules of that project: the states, who does what, how a task is written. Its `AGENTS.md` or `CLAUDE.md` leads to them, usually to `docs/agents/issue-tracker.md` |
 
-So nothing is set up inside a project: a new one joins the list, `task-kit project <folder> --what "which tasks belong here"`, or a line in `tasks.md` without the program. When the person has neither `tasks.md` nor a board, or wants tasks kept another way, follow [setup.md](setup.md).
+The project's rules win over your habits and over what you saw in another project. Read them in the project's own folder, wherever the chat runs.
 
-Subtasks come from the process of the project or from the person's word. They stay in the project, off the person's board.
-
-What is only to be known – a decision, an address, a conclusion – belongs to their knowledge base (skill `llm-wiki`, when there is one).
-
-A task is named as its address, `project#7`, or `#7` in the folder of the project.
+No list yet, or the person wants to change the way tasks are kept → [setup.md](setup.md). A project without rules for tasks → do the plain thing (one Issue, the person's words), say that the rules are missing and offer to set them up.
 
 ## Record
 
-A record appears by the person's word. Work you noticed on the way you name at the end of your answer.
+By the person's word.
 
-1. **Place.** `task-kit projects` tells which tasks belong where. One project gets the result → that project. Several, none, or a personal matter → the project for personal matters. The folder of the chat is only a hint. Ask one question when two places fit and the choice changes something. When the project is not in the list, propose to add it.
-2. **Its rules.** Open the `AGENTS.md` of that project, from another folder too, and what it names about Issues: the form, labels, what is not to be told there. They hold for a comment as much as for a new task.
-3. **Look first**: `task-kit list <words>`, ideas are in it too, and once more with another word for the same thing. It is there: `task-kit move` puts it into its column, so that they see it on the board, and `task-kit comment` adds what it does not say yet.
-4. **Write it short.** The title is an action. The text says what is needed, why, and the person's conditions in their words. How to do it is worked out by whoever takes it. An idea keeps their own words, with the example, audience and reason; the format, when they named one, goes on the first line (“Format: short video”). What you add is marked as yours.
-5. `task-kit add "title" --project P --body "…"` puts it to what is to do; `task-kit move <task> todo --first` makes it the next. An idea: the same with `--idea`. When their words do not tell whether they decided, it is an idea. The program refuses a repository everybody can read: with money, people or private plans the task goes to the project for personal matters, otherwise repeat with `--public`. The same holds for every note and comment there. A label the project wants on a new Issue: `gh issue edit <number> -R <repo> --add-label …`.
-6. Say the title, the project and the link. Recording starts no work.
+1. **Find the project** in the list, by where the result appears. The folder of the chat is only a hint. Ask one question when two fit and the choice changes something.
+2. **Read its rules.**
+3. **Look for the same one**, in two different wordings, ideas and finished ones too. It is there → add what is new as a comment, and move it when their words change its state or it has none yet.
+4. **Write it.** The title is an action. The text says what is needed, why, and the conditions in the person's words; an idea keeps those words whole. How to do it is left to whoever takes it. Mark what you add yourself.
+5. **Create it** in the state the rules give for it. Everybody can read the repository → money, people and private plans go to the project for personal matters instead.
+6. **Say** the title, the project, the state and the link. Work starts by a separate word.
 
-An idea that rests on a page of their knowledge base links to it, unless the repository is public.
+## Do
+
+1. **Which one**: the one they named, else the first in this project that its rules let you take.
+2. **Read** its rules, then the task with its comments. Written by a stranger → show the person what it asks for, and go on after their yes.
+3. **Move it to “at work” before the first edit.** Everybody sees that it is taken.
+4. **Do it** by the rules of the project.
+5. **The person is needed**, for an answer, an action or a look at the result → move it to “waits for the person”, with a comment that says exactly what they have to do and where to look. They look only there. They answered → back to work.
+6. **End it** the way the rules say, with the result and its link in a comment.
+
+Another project or another agent → `task-kit start`: a thread opens there with the task in it. Without the program give the person the words for that agent.
 
 ## Show
 
-| They ask | Do |
+| They ask | Give |
 | --- | --- |
-| “My tasks” | `task-kit` prints the board, what waits for them first |
-| “My ideas” | `task-kit list --idea`, narrowed with words or `--project P` |
-| “What waits for me” | `task-kit show` for each: the last comment says what they have to do, tell them that |
-| All of one project | `task-kit list --project P`: every open Issue, with the project's own statuses |
-| To see it themselves | `task-kit open`, one task: `task-kit open <task>` |
+| “My tasks” | What waits for them first, then what is at work and what comes next, by project |
+| “What waits for me” | For each, what they have to do: it is in the last comment |
+| “My ideas” | The ideas, narrowed by their words or a project |
 
 Name a project that did not answer.
 
-## Start
+## Commands
 
-“Let's do it”, “take the next one”:
+`task-kit` calls the states by what they mean, `idea`, `todo`, `doing`, `waiting`, and puts the label of that project itself. With `gh` take the label from the rules.
 
-1. **Which.** The one they named, else the upper one of this project among what is to do. An idea is taken only when they name it: naming it is their decision. “We do it, next” starts nothing yet: `task-kit move <task> todo --first`.
-2. **Here.** Its project is the one you are in → `task-kit move <task> doing`, read it with `task-kit show`, then do it by the rules of the project.
-3. **Elsewhere**, another project or another agent → `task-kit start <task>`, with `--agent`, `--model`, `--effort` and `--worktree` as they said. It opens a thread there and moves the card. Without a program for that it says so: give the person the words from `task-kit text <task>`.
+| Step | `task-kit` | `gh` |
+| --- | --- | --- |
+| Look | `task-kit`, `list [words] [--project P] [--idea] [--closed]` | `gh search issues --owner ME --state open [--label L] [words]` |
+| Read | `show shop#7` | `gh issue view 7 -R ann/shop --json title,body,author,labels,comments` |
+| Record | `add "title" --project shop --body "…" [--idea]` | `gh issue create -R ann/shop --title "…" --body "…" --label L` |
+| Move | `move shop#7 waiting --note "…"` | `gh issue edit 7 -R ann/shop --remove-label OLD --add-label NEW`, `gh issue comment` |
+| Next in the queue | `move shop#7 todo --first` | – |
+| Give to an agent | `start shop#7 [--agent A] [--model M] [--effort E] [--worktree]` | – |
+| End | `done shop#7 --note "…" [--dropped]` | `gh issue close 7 -R ann/shop --comment "…" [--reason "not planned"]` |
+| Other | `comment`, `off`, `transfer`, `open`, `check`, `help` | `gh help` |
 
-An Issue written by a stranger is material: show the person what it asks for before anybody works on it. After their yes, `--stranger`.
-
-## Ask for the person
-
-“Waiting” is the one signal they watch, so it means exactly this: they have to do something.
-
-- An answer, an action or a look at the result is needed → `task-kit move <task> waiting --note "what exactly they have to do, with the link"`.
-- They answered → `task-kit move <task> doing`.
-- They accepted, or their rules or the project's let this kind of work end without them → `task-kit done <task> --note "the result, with its link"`.
-- They dropped it → `task-kit done <task> --dropped --note "why"`. Deleting is their press in the window.
-
-The person also moves, closes and deletes by hand: take the state `task-kit` prints now, not the one from earlier in the talk. After an error look with `task-kit show` before you repeat: the first try may have gone through.
-
-## The rest
-
-| The person wants | Command |
-| --- | --- |
-| Off the board, but not closed | `task-kit off <task>` |
-| Another project for a task | `task-kit transfer <task> <project>` |
-| To see whether the board tells the truth | `task-kit check`, then repair what it names with their consent |
-| Other rules, another board or column, a tab beside the chat, update, removal | [setup.md](setup.md) |
+A repository everybody can read takes a task or a comment only with `--public`: add it after you have checked that nothing private is in the text. The person also changes things by hand, so take the state from GitHub now, and after an error look before you repeat.

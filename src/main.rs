@@ -4,6 +4,7 @@ mod ask;
 mod github;
 mod herdr;
 mod life;
+mod rules;
 mod settings;
 mod start;
 mod system;
@@ -12,9 +13,9 @@ mod web;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use settings::{Local, ROLES, Settings};
+use settings::{LABELS, Local, ROLES, Settings};
 use std::{io::{IsTerminal, Read, Write}, path::Path, process::ExitCode};
-use tasks::{Note, Snapshot, Task};
+use tasks::{Keys, Note, Snapshot, Task};
 
 fn main() -> ExitCode {
     lang::set(Local::read().ok().and_then(|b| b.lang).as_deref());
@@ -81,6 +82,7 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
             Settings::change(|s| s.board.as_mut().context("board")?.columns.set(role, &name))?;
             say(format!("{role} = {name}"));
         }
+        "label" | "labels" => label(&s, &o, rest)?,
         "list" => list(&s, &o, rest)?,
         "show" => { let (repo, n) = task(&s)?; show(&s, &repo, n, o.on("--json"))? }
         "add" => {
@@ -118,13 +120,14 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
             say(match thread { Some(id) => l!("The agent does “{title}”, thread {id}", "Агент делает «{title}», тред {id}"), None => l!("The agent does “{title}”", "Агент делает «{title}»") });
         }
         "check" => {
-            let bad = tasks::check(&Snapshot::fetch(&s)?);
+            let mut bad = tasks::check(&Snapshot::fetch(&s)?, &s);
+            if let Ok(common) = rules::common(&s) { for p in s.projects.iter().filter(|p| rules::state(p, &common) == rules::State::Other) { let n = &p.name; bad.push(l!("the common rules differ in {n}: task-kit rules put {n}", "общие правила в {n} другие: task-kit rules put {n}")); } }
             for b in &bad { say(b); }
             if bad.is_empty() { say(l!("The board and the tasks agree", "Доска и задачи сходятся")); } else { return Ok(ExitCode::from(1)) }
         }
         "project" | "projects" => project(&s, &o, rest)?,
         "use" => { let at = system::short(&settings::take(need(l!("a file for the board and the projects", "файл для доски и проектов"))?)?); say(l!("The board and the projects are in {at}", "Доска и проекты записаны в {at}")) }
-        "rules" => if let Some(p) = s.rules()? { say(p.display().to_string()) },
+        "rules" => shared(&s, rest)?,
         "where" => say(settings::file()?.display().to_string()),
         "open" => {
             let url = match first() { Some(_) => { let (r, n) = task(&s)?; Some(tasks::url(&r, n)) } None => None };
@@ -160,9 +163,12 @@ fn told(t: &Task, o: &Line) {
 /// `shop#7`: short, and every command takes it back.
 fn name(s: &Settings, t: &Task) -> String { format!("{}#{}", s.of_repo(&t.repo).map_or(t.repo.as_str(), |p| p.name.as_str()), t.number) }
 fn row(s: &Settings, t: &Task) -> String {
+    // Where it stands is said by its column already.
+    let words = s.labels(&t.repo);
+    let kinds: Vec<&str> = t.labels.iter().filter(|l| words.said(std::slice::from_ref(l)).is_empty()).map(|l| l.0.as_str()).collect();
     let mut out = format!("  {}  {}", name(s, t), t.title);
     if t.total > 0 { out += &format!("  {}/{}", t.done, t.total); }
-    if !t.labels.is_empty() { out += &format!("  [{}]", t.labels.iter().map(|l| l.0.as_str()).collect::<Vec<_>>().join(", ")); }
+    if !kinds.is_empty() { out += &format!("  [{}]", kinds.join(", ")); }
     if t.stranger { let who = &t.author; out += &l!("  by {who}, a stranger", "  от {who}, посторонний"); }
     out
 }
@@ -195,6 +201,8 @@ fn board(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
             }
             // Ideas are many and nobody has decided on them: their number is enough here.
             if let Some(c) = k.columns.get("idea") { let n = inside(c).len(); if n > 0 { say(l!("\n{c}  {n}: task-kit list --idea", "\n{c}  {n}: task-kit list --idea")); } }
+            let n = tasks::unsaid(&k, s).filter(|u| u.1 == 0).count();
+            if n > 0 { say(l!("\nWithout a label  {n}: task-kit check", "\nБез метки  {n}: task-kit check")); }
             unanswered(&k);
         }
         Some("new") => {
@@ -209,7 +217,7 @@ fn board(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
             let (title, n) = (&k.board.title, k.tasks.iter().filter(|t| t.open && t.card.is_some()).count());
             say(l!("The board is “{title}”, {n} open tasks", "Доска – «{title}», открытых задач: {n}"));
             for c in &k.board.options { say(format!("  {:8} {}", k.columns.role(&c.name).unwrap_or("–"), c.name)); }
-            for b in tasks::check(&k).iter().filter(|b| b.contains("task-kit column")) { say(b); }
+            for b in tasks::check(&k, s).iter().filter(|b| b.contains("task-kit column")) { say(b); }
         }
     }
     Ok(())
@@ -268,8 +276,64 @@ fn project(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
             let put = |s: &mut Settings| s.add(known.as_deref().unwrap_or(w), o.get("--name"), o.get("--what"));
             if known.is_none() { github::repo(&put(&mut s.clone())?.repo, None)?; }
             let p = Settings::change(put)?;
+            Keys::of(&p.repo, &Settings::read()?.labels(&p.repo))?;
             say(format!("{}  {}  {}", p.name, p.repo, p.path.as_deref().unwrap_or("–")));
         }
+    }
+    Ok(())
+}
+
+/// The labels that say where a task stands: what they are called, and that every project has them.
+fn label(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
+    let show = |s: &Settings| {
+        for (r, ..) in LABELS { say(format!("{r:8} {}", s.labels.get(r).unwrap_or("–"))); }
+        for p in s.projects.iter().filter(|p| !p.labels.is_empty()) { say(format!("{}: {}", p.name, LABELS.iter().filter_map(|l| Some(format!("{} = {}", l.0, p.labels.get(l.0)?))).collect::<Vec<_>>().join(", "))); }
+    };
+    match (words.first().map(String::as_str), words.get(1)) {
+        (None, _) => {
+            if s.projects.iter().all(|p| s.labels(&p.repo).is_empty()) { say(l!("Only the board knows where a task stands. To say it with labels in every project: task-kit label on", "Состояние задачи знает только доска. Чтобы его показывали метки в каждом проекте: task-kit label on")); return Ok(()) }
+            show(s);
+        }
+        (Some("off"), _) => { Settings::change(|s| { s.labels = Default::default(); for p in &mut s.projects { p.labels = Default::default(); } Ok(()) })?; say(l!("The board alone knows the states again. The labels stay on GitHub", "Состояния снова знает только доска. Сами метки на GitHub остались")) }
+        (Some("on"), _) => {
+            let s = Settings::change(|s| { for (r, n, ..) in LABELS { if s.labels.get(r).is_none() { s.labels.set(r, n)?; } } Ok(s.clone()) })?;
+            show(&s);
+            for p in &s.projects { let made = Keys::of(&p.repo, &s.labels(&p.repo)).with_context(|| p.name.clone())?.made; if !made.is_empty() { let (n, made) = (&p.name, made.join(", ")); say(l!("{n}: made {made}", "{n}: созданы {made}")); } }
+            if s.board.is_none() { return Ok(()) }
+            // The cards on the board get the label of their column with this reading.
+            let k = Snapshot::fetch(&s)?;
+            let (all, without) = (k.tasks.iter().filter(|t| t.open && t.parent.is_none()).count(), tasks::unsaid(&k, &s).count());
+            let with = all - without;
+            say(l!("{with} tasks have a label, {without} need one: task-kit check", "С меткой задач: {with}, без неё: {without}. Их покажет task-kit check"));
+            unanswered(&k);
+        }
+        (Some(role), name) => {
+            let name = name.with_context(|| l!("Name the label", "Назови метку"))?;
+            if !LABELS.iter().any(|l| l.0 == role) { let all = ROLES[..4].join(", "); bail!(l!("A label means one of: {all}", "Метка означает одно из: {all}")) }
+            let only = o.get("--project").map(|p| s.project(p).map(|p| p.repo.clone())).transpose()?;
+            Settings::change(|s| match &only { Some(r) => s.projects.iter_mut().find(|p| &p.repo == r).context("project")?.labels.set(role, name), None => s.labels.set(role, name) })?;
+            say(format!("{role} = {name}"));
+        }
+    }
+    Ok(())
+}
+/// The common rules: where they lie, which projects have them, and a copy into those named, or into all that have an older one.
+fn shared(s: &Settings, words: &[String]) -> Result<()> {
+    use rules::State;
+    match words.first().map(String::as_str) {
+        None => {
+            let Some(at) = s.rules()? else { return Ok(()) };
+            say(at.display().to_string());
+            let common = rules::common(s)?;
+            for p in &s.projects { say(format!("  {}  {}", p.name, match rules::state(p, &common) { State::Same => l!("has them", "есть"), State::Other => l!("differs", "отличается"), State::Own => l!("rules of its own", "свои правила"), State::None => l!("no rules", "правил нет"), State::Away => l!("not on this computer", "нет на этом компьютере") })); }
+        }
+        Some("put") => {
+            let common = rules::common(s)?;
+            let to: Vec<_> = if words.len() > 1 { words[1..].iter().map(|w| s.project(w)).collect::<Result<_>>()? } else { s.projects.iter().filter(|p| rules::state(p, &common) == State::Other).collect() };
+            for p in &to { say(rules::put(p, &common)?.display().to_string()); }
+            if to.is_empty() { say(l!("Every copy is up to date. Into a project without one: task-kit rules put <project>", "Все копии свежие. В проект, где её нет: task-kit rules put <проект>")); }
+        }
+        Some(w) => bail!("task-kit rules [put <project>...], {w}"),
     }
     Ok(())
 }
@@ -318,10 +382,13 @@ fn help() -> String {
 
   task-kit board new | <address>     a new board, or one you have
   task-kit column <meaning> <name>   idea, todo, doing, waiting, done
+  task-kit label on | off            the state of a task as a label in its project
+  task-kit label <meaning> <name>    another word for one: --project P
   task-kit project <folder>          add a project: --name N, --what \"which tasks\"
   task-kit projects, project drop P
   task-kit use <file>                keep the board and the projects in a file of yours
-  task-kit check, rules, where
+  task-kit rules [put P...]          the common rules, and their copy in the projects
+  task-kit check, where
 
   task-kit open [task]               in the browser
   task-kit herdr [off]               the Tasks tab in Herdr
@@ -345,10 +412,13 @@ fn help() -> String {
 
   task-kit board new | <адрес>       новая доска или та, что есть
   task-kit column <смысл> <название> idea, todo, doing, waiting, done
+  task-kit label on | off            состояние задачи меткой в её проекте
+  task-kit label <смысл> <название>  другое слово для метки: --project P
   task-kit project <папка>           добавить проект: --name N, --what \"какие задачи\"
   task-kit projects, project drop P
   task-kit use <файл>                хранить доску и проекты в своём файле
-  task-kit check, rules, where
+  task-kit rules [put P...]          общие правила и их копия в проектах
+  task-kit check, where
 
   task-kit open [задача]             в браузере
   task-kit herdr [off]               вкладка «Задачи» в Herdr

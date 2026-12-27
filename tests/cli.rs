@@ -234,6 +234,99 @@ fn check_names_what_disagrees() {
     let out = text(&o.stdout);
     assert!(o.status.code() == Some(1) && out.contains("closed, but stands in “To do”") && out.contains("a subtask stands on the board"), "{out}");
 }
+/// Labels as GitHub has them on an issue.
+fn labels(i: &Value) -> Vec<String> { i["labels"].as_array().unwrap().iter().map(|l| l[0].as_str().unwrap().to_owned()).collect() }
+#[test]
+fn the_label_says_where_a_task_stands() {
+    let p = Place::ready();
+    assert!(p.ok(&["label"]).contains("task-kit label on"));
+    let out = p.ok(&["label", "on"]);
+    assert!(out.contains("doing    in-progress") && out.contains("shop: made idea, todo, in-progress, waiting"), "{out}");
+    // The cards got the label of their column, beside the labels of the project; a closed one and a subtask got none.
+    assert_eq!((labels(&p.there("shop", 12)), labels(&p.there("site", 3)), labels(&p.there("home", 9))), (vec!["payments".to_owned(), "ready".into(), "in-progress".into()], vec!["text".to_owned(), "todo".into()], vec!["idea".to_owned()]));
+    assert!(labels(&p.there("site", 2)).is_empty() && labels(&p.there("shop", 14)).is_empty());
+    let o = p.run(&["check"]);
+    let bad = text(&o.stdout);
+    assert!(o.status.code() == Some(1) && bad.contains(&url("shop", 16)) && bad.contains(&url("site", 5)) && !bad.contains(&url("shop", 14)), "{bad}");
+    assert!(p.ok(&[]).contains("Without a label  3") && !p.ok(&["list"]).contains("[todo]") && p.ok(&["list"]).contains("[text]"));
+    // Label and column go together, whatever moves the task.
+    p.ok(&["move", "home#7", "waiting"]);
+    assert_eq!((labels(&p.there("home", 7)), p.there("home", 7)["column"].clone()), (vec!["waiting".to_owned()], json!("Waiting for me")));
+    p.ask(json!({ "ask": "move", "url": url("home", 7), "to": "In progress" }));
+    assert_eq!(labels(&p.there("home", 7)), ["in-progress"]);
+    p.ok(&["add", "New", "--project", "home", "--idea"]);
+    assert_eq!(labels(&p.there("home", 10)), ["idea"]);
+    p.ok(&["transfer", "home#10", "shop"]);
+    assert_eq!((labels(&p.there("shop", 21)), p.there("shop", 21)["column"].clone()), (vec!["idea".to_owned()], json!("Ideas")));
+    p.ok(&["off", "shop#21"]);
+    assert!(labels(&p.there("shop", 21)).is_empty());
+    p.ask(json!({ "ask": "sync" }));
+    assert_eq!(p.there("shop", 21)["card"], false, "off the board it stays");
+    // The program is told no longer to use them.
+    p.ok(&["label", "off"]);
+    p.ok(&["move", "home#7", "todo"]);
+    assert_eq!(labels(&p.there("home", 7)), ["in-progress"]);
+}
+#[test]
+fn a_label_and_a_card_changed_apart_come_together() {
+    let p = Place::ready();
+    p.ok(&["label", "on"]);
+    let put = |repo: &str, n: u64, label: Option<(&str, &str)>, column: Option<(&str, &str)>| p.github(|g| { let i = g["issues"].as_array_mut().unwrap().iter_mut().find(|i| i["repo"] == format!("ann/{repo}") && i["number"] == n).unwrap(); if let Some((l, at)) = label { i["labels"] = json!([[l, "cccccc"]]); i["labelled"][l] = at.into(); } if let Some((c, at)) = column { i["column"] = c.into(); i["since"] = at.into(); } });
+    // An agent with nothing but gh takes a task; a person drags a card on GitHub; a new issue comes with a label.
+    put("home", 7, Some(("in-progress", "2026-12-21T10:00:00Z")), None);
+    put("shop", 20, None, Some(("To do", "2026-12-21T10:00:00Z")));
+    put("shop", 16, Some(("Idea", "2026-12-21T10:00:00Z")), None);
+    // Its label is newer than the card, for the card came to the last column by a rule.
+    put("site", 3, None, Some(("Done", "2026-12-22T10:00:00Z")));
+    p.ask(json!({ "ask": "sync" }));
+    assert_eq!(p.there("home", 7)["column"], "In progress");
+    assert_eq!((labels(&p.there("shop", 20)), p.there("shop", 20)["column"].clone()), (vec!["todo".to_owned()], json!("To do")));
+    assert_eq!((p.there("shop", 16)["card"].clone(), p.there("shop", 16)["column"].clone()), (json!(true), json!("Ideas")), "a label in another case is the same one");
+    assert_eq!(p.there("site", 3)["column"], "To do", "an open task is not done");
+    assert_eq!(p.seen(&url("home", 7))["column"], "In progress");
+    // Two at once are for the person to settle.
+    p.github(|g| g["issues"].as_array_mut().unwrap().iter_mut().find(|i| i["repo"] == "ann/home" && i["number"] == 9).unwrap()["labels"] = json!([["idea", "c"], ["todo", "c"]]));
+    assert!(text(&p.run(&["check"]).stdout).contains("several labels"));
+    p.ok(&["move", "home#9", "todo"]);
+    assert_eq!(labels(&p.there("home", 9)), ["todo"]);
+    // GitHub refuses the labels: the board is read all the same, and the reason is named.
+    put("home", 7, None, Some(("Ideas", "2026-12-23T10:00:00Z")));
+    let o = p.command(&[]).env("FAKE_GH_FAIL", "Relabel").output().unwrap();
+    assert!(o.status.success() && text(&o.stderr).contains("told to fail") && text(&o.stdout).contains("shop#12"), "{}", text(&o.stderr));
+}
+#[test]
+fn a_project_may_have_words_of_its_own() {
+    let p = Place::ready();
+    p.ok(&["label", "todo", "ready", "--project", "shop"]);
+    p.ok(&["label", "on"]);
+    p.ok(&["move", "shop#20", "todo"]);
+    p.ok(&["move", "home#7", "todo"]);
+    assert_eq!((labels(&p.there("shop", 20)), labels(&p.there("home", 7))), (vec!["ready".to_owned()], vec!["todo".to_owned()]));
+    assert!(p.no(&["label", "done", "closed"]).contains("idea, todo, doing, waiting"));
+}
+#[test]
+fn common_rules_lie_in_the_projects() {
+    let p = Place::ready();
+    p.ok(&["use", &p.at("home").display().to_string()]);
+    assert!(p.no(&["rules", "put", "shop"]).contains("“rules”"));
+    let at = p.at("home/tasks.json");
+    let mut v: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    v["rules"] = "rules.md".into();
+    fs::write(&at, v.to_string()).unwrap();
+    fs::write(p.at("home/rules.md"), "One request is one task.\n").unwrap();
+    let shop = p.at("shop/docs/agents/issue-tracker.md");
+    fs::create_dir_all(shop.parent().unwrap()).unwrap();
+    fs::write(&shop, "# Issues\n\nNo names of customers.\n").unwrap();
+    let out = p.ok(&["rules"]);
+    assert!(out.contains("shop  rules of its own") && out.contains("site  no rules"), "{out}");
+    p.ok(&["rules", "put", "shop", "home"]);
+    let now = fs::read_to_string(&shop).unwrap();
+    assert!(now.contains("One request is one task.") && now.ends_with("No names of customers.\n"), "{now}");
+    fs::write(p.at("home/rules.md"), "Two.\n").unwrap();
+    assert!(text(&p.run(&["check"]).stdout).contains("task-kit rules put shop"));
+    p.ok(&["rules", "put"]);
+    assert!(fs::read_to_string(&shop).unwrap().contains("\nTwo.\n") && p.ok(&["rules"]).contains("shop  has them") && !p.at("site/docs").exists());
+}
 #[test]
 fn settings_may_lie_in_a_file_of_the_person() {
     let p = Place::ready();
@@ -244,7 +337,7 @@ fn settings_may_lie_in_a_file_of_the_person() {
     fs::write(p.at("home/tasks.md"), "rules").unwrap();
     let mut v = v; v["rules"] = "tasks.md".into();
     fs::write(&at, v.to_string()).unwrap();
-    assert!(p.ok(&["rules"]).trim().ends_with("tasks.md"));
+    assert!(p.ok(&["rules"]).lines().next().unwrap().ends_with("tasks.md"));
     // Lines of the person's own outlive a change.
     let mut v: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
     (v["note"], v["projects"][0]["note"], v["board"]["note"]) = ("a".into(), "b".into(), "c".into());
@@ -436,11 +529,23 @@ fn setup_skill_and_uninstall_leave_only_what_is_the_persons() {
     p.ok(&["setup"]);
     assert!(p.at("bin").join(if cfg!(windows) { "task-kit.exe" } else { "task-kit" }).is_file());
     p.ok(&["skill"]);
-    assert!(p.at(".claude/skills/work-tasks/SKILL.md").is_file() && p.at(".agents/skills/work-tasks/gh.md").is_file());
+    assert!(p.at(".claude/skills/work-tasks/SKILL.md").is_file() && p.at(".agents/skills/work-tasks/rules.md").is_file());
     fs::write(p.at("config/mine.txt"), "x").unwrap();
     fs::write(p.at(".agents/skills/work-tasks/mine.md"), "x").unwrap();
     p.ok(&["uninstall"]);
     assert!(!p.at(".claude/skills/work-tasks").exists() && !p.at("config/tasks.json").exists() && !p.at("cache").exists() && p.at("config/mine.txt").exists() && p.at(".agents/skills/work-tasks/mine.md").exists());
+}
+#[test]
+fn a_skill_of_an_older_version_is_replaced_whole() {
+    let p = Place::ready();
+    // What 0.1.1 has put: three files and their sum.
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in b"one\0two\0three\0" { h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3); }
+    for d in [".claude/skills/work-tasks", ".agents/skills/work-tasks"] { fs::create_dir_all(p.at(d)).unwrap(); for (n, t) in [("SKILL.md", "one"), ("setup.md", "two"), ("gh.md", "three")] { fs::write(p.at(d).join(n), t).unwrap(); } }
+    fs::write(p.at("config/config.json"), format!("{{\"skill\":\"{h:016x}\"}}")).unwrap();
+    p.ok(&["refresh"]);
+    let at = p.at(".claude/skills/work-tasks");
+    assert!(at.join("rules.md").is_file() && !at.join("gh.md").exists() && fs::read_to_string(at.join("SKILL.md")).unwrap().contains("work-tasks"));
 }
 #[test]
 fn a_foreign_skill_stays() {

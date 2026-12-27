@@ -7,7 +7,7 @@ use std::{io::Write, process::{Command, Stdio}};
 
 /// What an issue looks like in a list.
 const ISSUE: &str = "id number title url state updatedAt createdAt author{login} authorAssociation parent{url} subIssuesSummary{total completed} status{name} labels(first:12){nodes{name color}} assignees(first:5){nodes{login}} comments{totalCount} repository{nameWithOwner}";
-const COLUMN: &str = "fieldValueByName(name:\"Status\"){... on ProjectV2ItemFieldSingleSelectValue{name}}";
+const COLUMN: &str = "fieldValueByName(name:\"Status\"){... on ProjectV2ItemFieldSingleSelectValue{name updatedAt}}";
 const BOARD: &str = "id title url public field(name:\"Status\"){... on ProjectV2SingleSelectField{id options{id name color}}}";
 
 /// The answer, and what of it GitHub refused.
@@ -129,6 +129,38 @@ pub fn repo(repo: &str, board: Option<&str>) -> Result<(String, bool, Value)> {
     let Some(id) = r["id"].as_str() else { bail!("GitHub: {}", errors.first().and_then(|e| e["message"].as_str()).unwrap_or(repo)) };
     if r["hasIssuesEnabled"] == false { bail!(l!("Issues are turned off in {repo}", "В {repo} выключены Issues")) }
     Ok((id.to_owned(), r["visibility"] == "PUBLIC", v["board"]["field"]["options"].clone()))
+}
+/// The key of a repository and the labels it has, each with its key.
+pub fn labels(repo: &str) -> Result<(String, Vec<(String, String)>)> {
+    let (owner, name) = two(repo)?;
+    let (mut all, mut after) = (vec![], Value::Null);
+    loop {
+        let (v, errors) = ask("Labels", "query Labels($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){id labels(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id name}}}}", json!({ "owner": owner, "name": name, "after": after }))?;
+        let r = &v["repository"];
+        let Some(id) = r["id"].as_str() else { bail!("GitHub: {}", errors.first().and_then(|e| e["message"].as_str()).unwrap_or(repo)) };
+        all.extend(r["labels"]["nodes"].as_array().into_iter().flatten().filter_map(|l| Some((l["name"].as_str()?.to_owned(), l["id"].as_str()?.to_owned()))));
+        let page = &r["labels"]["pageInfo"];
+        if page["hasNextPage"] != true { return Ok((id.to_owned(), all)) }
+        after = page["endCursor"].clone();
+    }
+}
+pub fn new_label(repo: &str, name: &str, color: &str, what: &str) -> Result<String> {
+    let v = change("NewLabel", "mutation NewLabel($repo:ID!,$name:String!,$color:String!,$what:String!){createLabel(input:{repositoryId:$repo,name:$name,color:$color,description:$what}){label{id}}}", json!({ "repo": repo, "name": name, "color": color, "what": what }))?;
+    v["createLabel"]["label"]["id"].as_str().map(str::to_owned).context("label")
+}
+pub fn relabel(issue: &str, take: &[&str], put: &[&str]) -> Result<()> {
+    change("Relabel", "mutation Relabel($issue:ID!,$take:[ID!]!,$put:[ID!]!,$less:Boolean!,$more:Boolean!){less:removeLabelsFromLabelable(input:{labelableId:$issue,labelIds:$take})@include(if:$less){clientMutationId} more:addLabelsToLabelable(input:{labelableId:$issue,labelIds:$put})@include(if:$more){clientMutationId}}", json!({ "issue": issue, "take": take, "put": put, "less": !take.is_empty(), "more": !put.is_empty() })).map(drop)
+}
+/// When each of these issues got its labels: issue, label, time.
+pub fn labelled(issues: &[&str]) -> Result<Vec<(String, String, String)>> {
+    let mut all = vec![];
+    for part in issues.chunks(50) {
+        let (v, _) = ask("Labelled", "query Labelled($issues:[ID!]!){nodes(ids:$issues){... on Issue{id timelineItems(last:40,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{createdAt label{name}}}}}}}", json!({ "issues": part }))?;
+        for i in v["nodes"].as_array().into_iter().flatten() { for e in i["timelineItems"]["nodes"].as_array().into_iter().flatten() {
+            if let (Some(i), Some(l), Some(at)) = (i["id"].as_str(), e["label"]["name"].as_str(), e["createdAt"].as_str()) { all.push((i.to_owned(), l.to_owned(), at.to_owned())); }
+        } }
+    }
+    Ok(all)
 }
 pub fn create(repo: &str, title: &str, body: &str) -> Result<Value> {
     Ok(change("Create", &format!("mutation Create($repo:ID!,$title:String!,$body:String!){{createIssue(input:{{repositoryId:$repo,title:$title,body:$body}}){{issue{{{ISSUE}}}}}}}"), json!({ "repo": repo, "title": title, "body": body }))?["createIssue"]["issue"].clone())

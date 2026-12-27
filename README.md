@@ -11,8 +11,8 @@ English · [Русский](README.ru.md)
 - **One board for all projects.** A task lives in the Issues of its project, its card on a board of GitHub Projects. What waits for you comes first.
 - **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. You can move, close and delete a task by hand too; there are no forms to fill in.
 - **From a task to a working agent.** In [Herdr](https://github.com/KirillSachkov/herdr-kit) you choose the agent, its model and effort in the same menu as in the chat, and a thread opens in the folder of the project with the task in it.
-- **A project keeps its own ways.** Its statuses, labels, subtasks and boards stay as they are and are never changed.
-- **Your rules, not ours.** The skill brings the steps. Whether you keep one board or several, which columns, what happens to ideas and who closes a task, you agree with the agent once, and it stands in your own `tasks.md`. One request stays one task: nothing is split until you or the project ask for it.
+- **The state is a label in the project.** `idea`, `todo`, `in-progress`, `waiting`: an agent with nothing but `gh` sees it and changes it, and the card on the board follows. Drag the card on GitHub, and the label follows. Everything else of a project – other labels, subtasks, its own boards – is never changed.
+- **The rules lie in the project.** The skill only finds the project and works by what is written there: the same rules in all of them, or an order of its own in one. `task-kit rules put` copies the common text into the projects, `task-kit check` names a copy that has gone apart.
 - **Nothing between you and GitHub.** One small program in Rust. It asks GitHub through `gh`, so it holds no keys; there is no server, account or telemetry of ours.
 
 ## Start
@@ -30,6 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/KirillSachkov/task-kit/main/install
 gh auth login -s project
 task-kit board new                                  # or the address of a board you have
 task-kit project ~/shop --what "the shop itself"    # for every project
+task-kit label on                                   # the state of a task as a label in its project
 task-kit skill                                      # your agents learn to use it
 ```
 
@@ -67,7 +68,7 @@ Five meanings are enough for the board: idea, to do, doing, waiting for you, don
 
 The board and the projects are written in one file. Keep it in a repository of your own with `task-kit use <file>`, and your other computers and agents read the same.
 
-Without Herdr `task-kit text <task>` prints the words for an agent, and `config.json` may name a program of your own that starts one: [setup](skill/work-tasks/setup.md#change-and-remove). Without the program the skill works through `gh`: [gh.md](skill/work-tasks/gh.md); without GitHub it keeps [a file](skill/work-tasks/setup.md#a-file-instead-of-github).
+Without Herdr `task-kit text <task>` prints the words for an agent, and `config.json` may name a program of your own that starts one: [setup](skill/work-tasks/setup.md#change-and-remove). Without the program the skill works through `gh`, and [without GitHub](skill/work-tasks/setup.md#without-github) in a file or another tracker.
 
 ## Update, remove
 
