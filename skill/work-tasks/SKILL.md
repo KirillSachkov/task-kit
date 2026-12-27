@@ -1,17 +1,26 @@
 ---
 name: work-tasks
-description: The person's own tasks and ideas across all their projects – record, find, show, start, ask for the person, close – kept the way their own rules say, by default as Issues with one board on GitHub. Use when they want something written down to do («запиши задачу», «запиши идею», “add a task”), ask what they have or what waits for them («мои задачи», «какие у меня идеи», «что ждёт меня»), start a task or give it to another agent («делаем задачу», «возьми следующую», «пусть codex сделает shop#16»), when work on such a task needs them or is ready to look at, and to set up, change or open the way tasks are kept («настрой задачи», «покажи доску»).
+description: The person's own tasks and ideas across all their projects, by default Issues with one board on GitHub. Use to record one («запиши задачу», «запиши идею», “add a task”), to say what they have or what waits for them («мои задачи», «какие у меня идеи», «что ждёт меня»), to start one or give it to another agent («делаем задачу», «возьми следующую», «пусть codex сделает shop#16»), when work on such a task needs them or is ready to look at, and to set up, change or open the way tasks are kept («настрой задачи», «покажи доску»).
 ---
 
 # Tasks
 
 A **task** is one thing the person wants done. An **idea** is the same thing before they have decided: it waits and grows – words, links, answers – until they say “do it”, then moves on with its whole history. One thing is one record, however large. Several records come from several things the person named.
 
-**Their rules.** `tasks.md` is this person's own file: where a task lives, its states, what happens to ideas, what you may do unasked, how each project differs. Read it before the first step; where it differs from this page, it wins. `task-kit rules` prints its path; without the program their general instructions name it. When neither the rules nor a board exist, or they want tasks kept another way, follow [setup.md](setup.md).
-
 **The default**, which this page describes: a task is an Issue of the project where its result appears, and one board on GitHub shows the tasks of all projects. The commands are those of the program `task-kit`; without it take the same steps from [gh.md](gh.md).
 
-**The door of the project.** This skill keeps the record and ends there. How the work is planned, split, labelled, checked and delivered is the project's process: read its rules, use its labels, statuses and boards as they are. Subtasks are born of that process or of the person's word, and stay in the project, off the person's board.
+## Whose rules
+
+This page gives the steps. Two others decide, and each wins over it in its own matter:
+
+| Matter | Who decides |
+| --- | --- |
+| Where a task goes, its states, what happens to ideas, what you may do unasked | **The person**, in `tasks.md`: one file for all their projects. Read it before the first step. `task-kit rules` prints its path; without the program their general instructions name it |
+| How an Issue is written and labelled, how the work is planned, split, checked and delivered | **The project**, in its `AGENTS.md` and the pages that names |
+
+So nothing is set up inside a project: a new one joins the list, `task-kit project <folder> --what "which tasks belong here"`, or a line in `tasks.md` without the program. When the person has neither `tasks.md` nor a board, or wants tasks kept another way, follow [setup.md](setup.md).
+
+Subtasks come from the process of the project or from the person's word. They stay in the project, off the person's board.
 
 What is only to be known – a decision, an address, a conclusion – belongs to their knowledge base (skill `llm-wiki`, when there is one).
 
@@ -21,11 +30,12 @@ A task is named as its address, `project#7`, or `#7` in the folder of the projec
 
 A record appears by the person's word. Work you noticed on the way you name at the end of your answer.
 
-1. **Place.** `task-kit projects` tells which tasks belong where. One project gets the result → that project. Several, none, or a personal matter → the project for personal matters. The folder of the chat is only a hint. Ask one question when two places fit and the choice changes something. A project that is missing: propose `task-kit project <folder> --what "…"`.
-2. **Look first**: `task-kit list <words>`, ideas are in it too, and once more with another word for the same thing. When it is there, put it into its column with `task-kit move`, for off the board they do not see it, and add with `task-kit comment` what it does not say yet.
-3. **Write it short.** The title is an action. The text says what is needed, why, and the person's conditions in their words. How to do it is worked out by whoever takes it. An idea keeps their own words, with the example, audience and reason; the format, when they named one, goes on the first line (“Format: short video”). What you add is marked as yours.
-4. `task-kit add "title" --project P --body "…"` puts it to what is to do; `task-kit move <task> todo --first` makes it the next. An idea: the same with `--idea`. When their words do not tell whether they decided, it is an idea. The program refuses a repository everybody can read: with money, people or private plans the task goes to the project for personal matters, otherwise repeat with `--public`. The same holds for every note and comment there.
-5. Say the title, the project and the link. Recording starts no work.
+1. **Place.** `task-kit projects` tells which tasks belong where. One project gets the result → that project. Several, none, or a personal matter → the project for personal matters. The folder of the chat is only a hint. Ask one question when two places fit and the choice changes something. When the project is not in the list, propose to add it.
+2. **Its rules.** Open the `AGENTS.md` of that project, from another folder too, and what it names about Issues: the form, labels, what is not to be told there. They hold for a comment as much as for a new task.
+3. **Look first**: `task-kit list <words>`, ideas are in it too, and once more with another word for the same thing. It is there: `task-kit move` puts it into its column, so that they see it on the board, and `task-kit comment` adds what it does not say yet.
+4. **Write it short.** The title is an action. The text says what is needed, why, and the person's conditions in their words. How to do it is worked out by whoever takes it. An idea keeps their own words, with the example, audience and reason; the format, when they named one, goes on the first line (“Format: short video”). What you add is marked as yours.
+5. `task-kit add "title" --project P --body "…"` puts it to what is to do; `task-kit move <task> todo --first` makes it the next. An idea: the same with `--idea`. When their words do not tell whether they decided, it is an idea. The program refuses a repository everybody can read: with money, people or private plans the task goes to the project for personal matters, otherwise repeat with `--public`. The same holds for every note and comment there. A label the project wants on a new Issue: `gh issue edit <number> -R <repo> --add-label …`.
+6. Say the title, the project and the link. Recording starts no work.
 
 An idea that rests on a page of their knowledge base links to it, unless the repository is public.
 

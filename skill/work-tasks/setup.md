@@ -1,6 +1,6 @@
 # Setting up
 
-The skill brings the mechanics, the person decides how they keep tasks. Setting up means writing that down in their `tasks.md` and making the place it describes.
+The skill brings the steps, the person decides how they keep tasks. Setting up means writing that down once, in one `tasks.md` for all projects, and making the place it describes. The projects get no file for this: how work goes there stands in their own rules.
 
 Done when `tasks.md` holds every choice below, the person has seen it, and a new chat in another project answers “what are my tasks?”.
 
@@ -42,7 +42,7 @@ In their language, in the repository for personal matters or beside their notes.
 | site | Texts and pages | Has a board of its own: ADDRESS |
 ```
 
-With the program the board and the projects live in its settings, so leave those two out of `tasks.md`.
+With the program the board and which tasks belong where live in its settings. Leave these out of `tasks.md`, and keep what a project has of its own as a line: “site has a board of its own: ADDRESS”.
 
 ## 4. Make the place
 
@@ -53,7 +53,7 @@ Each step that changes something on GitHub needs their yes; one yes to the whole
 
 ## 5. Lead the agents to it
 
-One line in the person's general instructions, with their yes: “My tasks and ideas: skill `work-tasks`, my rules are in PATH/tasks.md.” Without it a new chat finds neither. The skill itself: `task-kit skill` puts it for all agents; when a library keeps their skills (`skl`), add it there instead.
+One line in the instructions the person's agents read in every project (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or the one file these lead to), in the language of that file, with their yes: “My tasks and ideas: skill `work-tasks`, my rules are in PATH/tasks.md.” Without it a new chat finds neither. The rules themselves stay in `tasks.md`. The skill itself: `task-kit skill` puts it for all agents; when a library keeps their skills (`skl`), add it there instead.
 
 Then the old tasks: list what is open, propose for each – onto the board, stays only in the project, close – and do what they confirm.
 

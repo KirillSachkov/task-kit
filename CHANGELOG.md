@@ -4,6 +4,12 @@ English · [Русский](CHANGELOG.ru.md)
 
 What changes for the people who use task-kit. The versions are [SemVer](https://semver.org): before 1.0 a minor version may change how things work.
 
+## [0.1.1] - 2026-12-27
+
+- The skill says plainly whose rules decide what: your one `tasks.md` for where tasks go and their states, the project's own rules for how its Issues are written and how work goes there. Nothing is set up inside a project.
+- Before a record the skill reads what the project says of its Issues – the form, labels, what is not to be named – also when you speak from another folder.
+- The line about tasks in your general instructions is written in the language of that file.
+
 ## [0.1.0] - 2026-12-26
 
 - One board of GitHub Projects for the tasks of all your projects, with commands for agents: record, move, close, give to an agent.
