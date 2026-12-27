@@ -2,7 +2,7 @@
 
 One person's tasks from all their projects on one board of GitHub: the program `task-kit` in Rust, a tab for Herdr in JavaScript, a page for the browser, and the skill `work-tasks` for agents.
 
-This repository is written for everybody. Code, tests, pictures and commits use invented names: `ann`, `home`, `shop`, `site`. Commits and issues are in Russian, everything for agents in English.
+This repository is written for everybody. Code, tests, pictures and commits use invented names: `ann`, `home`, `shop`, `site`. Commits and issues are in Russian, everything for agents in English. Tasks and ideas are Issues, their labels and rules: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 
 ## Where things are
 
