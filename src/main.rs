@@ -298,7 +298,9 @@ fn label(s: &Settings, o: &Line, words: &[String]) -> Result<()> {
         (Some("on"), _) => {
             let s = Settings::change(|s| { for (r, n, ..) in LABELS { if s.labels.get(r).is_none() { s.labels.set(r, n)?; } } Ok(s.clone()) })?;
             show(&s);
-            for p in &s.projects { let made = Keys::of(&p.repo, &s.labels(&p.repo)).with_context(|| p.name.clone())?.made; if !made.is_empty() { let (n, made) = (&p.name, made.join(", ")); say(l!("{n}: made {made}", "{n}: созданы {made}")); } }
+            // Four at once: each project is a question and up to four new labels.
+            let made: Vec<Result<Vec<String>>> = std::thread::scope(|t| s.projects.chunks(s.projects.len().div_ceil(4).max(1)).map(|part| t.spawn(|| part.iter().map(|p| Ok(Keys::of(&p.repo, &s.labels(&p.repo)).with_context(|| p.name.clone())?.made)).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().expect("labels")).collect());
+            for (p, made) in s.projects.iter().zip(made) { let made = made?; if !made.is_empty() { let (n, made) = (&p.name, made.join(", ")); say(l!("{n}: made {made}", "{n}: созданы {made}")); } }
             if s.board.is_none() { return Ok(()) }
             // The cards on the board get the label of their column with this reading.
             let k = Snapshot::fetch(&s)?;

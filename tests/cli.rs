@@ -271,7 +271,8 @@ fn the_label_says_where_a_task_stands() {
 fn a_label_and_a_card_changed_apart_come_together() {
     let p = Place::ready();
     p.ok(&["label", "on"]);
-    let put = |repo: &str, n: u64, label: Option<(&str, &str)>, column: Option<(&str, &str)>| p.github(|g| { let i = g["issues"].as_array_mut().unwrap().iter_mut().find(|i| i["repo"] == format!("ann/{repo}") && i["number"] == n).unwrap(); if let Some((l, at)) = label { i["labels"] = json!([[l, "cccccc"]]); i["labelled"][l] = at.into(); } if let Some((c, at)) = column { i["column"] = c.into(); i["since"] = at.into(); } });
+    let put = |repo: &str, n: u64, label: Option<(&str, &str)>, column: Option<(&str, &str)>| p.github(|g| { let i = g["issues"].as_array_mut().unwrap().iter_mut().find(|i| i["repo"] == format!("ann/{repo}") && i["number"] == n).unwrap(); if let Some((l, at)) = label { i["labels"] = json!([[l, "cccccc"]]); i["labelled"][l] = at.into(); }
+        if let Some((c, at)) = column { i["column"] = c.into(); i["since"] = at.into(); } });
     // An agent with nothing but gh takes a task; a person drags a card on GitHub; a new issue comes with a label.
     put("home", 7, Some(("in-progress", "2026-12-21T10:00:00Z")), None);
     put("shop", 20, None, Some(("To do", "2026-12-21T10:00:00Z")));
