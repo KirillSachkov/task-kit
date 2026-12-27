@@ -4,6 +4,10 @@ English · [Русский](CHANGELOG.ru.md)
 
 What changes for the people who use task-kit. The versions are [SemVer](https://semver.org): before 1.0 a minor version may change how things work.
 
+## [0.2.1] - 2026-12-27
+
+- The setup of the skill `work-tasks` begins with what you have: a table of how tasks are kept in each project now, then the proposed labels on a task of yours. A project without an order gets the model; for one that has its own you see both side by side and choose, keep yours or move to the model. Until you choose, such a project stays untouched.
+
 ## [0.2.0] - 2026-12-27
 
 - The state of a task is a label in its project: `idea`, `todo`, `in-progress`, `waiting`. `task-kit label on` makes the labels in every project and gives them to the tasks that stand on the board. After that label and card move together, whoever moves them: an agent with nothing but `gh`, you on GitHub, a window, a command. A new Issue with such a label comes onto the board by itself. `task-kit label <meaning> <name>` takes other words, with `--project` for one project. Without `label on` everything stays as it was.

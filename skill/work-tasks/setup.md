@@ -10,32 +10,61 @@ Done when all three are there, the labels exist, and a new chat in another folde
 
 ## 1. Look
 
-The projects the person works in, who can read each (`gh repo view REPO --json visibility`), the labels and rules for Issues they have already (`docs/agents/issue-tracker.md`, `AGENTS.md`), open Issues, lists kept elsewhere, `gh auth status`, `task-kit version`.
+Change nothing yet. Find the projects the person works in, and for each one how its tasks are kept **now**:
+
+- where they are: Issues, a file, another tracker, nowhere;
+- which labels its open and lately closed Issues carry, and which rules are written: `docs/agents/issue-tracker.md`, `AGENTS.md`, `CONTRIBUTING.md`, skills that speak of labels;
+- who can read it (`gh repo view REPO --json visibility`), or that the folder has no repository.
+
+A project **has an order** when its rules, labels or file say at what stage a task is, written down or only seen in the tasks. Labels of kind, like GitHub's own `bug` and `enhancement`, are no order.
+
+Look also for lists kept elsewhere, `gh auth status`, `task-kit version`.
 
 ## 2. Agree
 
-One message: what you found, your proposal for each row, one answer from the person.
+The person may see all this for the first time: speak plainly, in tables, with their own projects as examples. One message, in this order:
 
-| Choice | Propose | Or |
-| --- | --- | --- |
-| Which projects | Those they work in now | Fewer: the rest join later |
-| Where do personal matters go | A private repository `home`; make it when there is none | One of the projects |
-| Rules | The same in every project, from [rules.md](rules.md) | A project with an order of its own keeps it, and only the list knows it |
-| The words for the states | `idea`, `todo`, `in-progress`, `waiting` | The labels they use already |
-| One board over all projects | The program `task-kit`: it keeps the card where the label says, opens in the browser and shows what waits for them | Labels alone: GitHub shows them all under `https://github.com/issues?q=is:open+user:ME+label:waiting` |
+1. **What is there now.** A table: project, where its tasks are, its stages, who closes, whether it is written down.
+2. **The model**: the labels of [rules.md](rules.md) as a table, and one task of theirs going through it, with what the person says at each step: “write down an idea” → `idea`, “let's do it” → `in-progress`, the agent has finished or asks → `waiting`, “accepted” → closed. The idea of such labels comes from Matt Pocock's skills for engineering.
+3. **Each project**:
+   - No order → propose the model.
+   - An order → put it beside the model, stage by stage, with what the model has and theirs has not, and the other way round. Give both ways with what each changes, and say which one you advise and why:
 
-A plain yes takes the proposals and allows the steps below.
+     | Way | What changes |
+     | --- | --- |
+     | **Keep theirs** | Labels, Issues and rules stay. What an agent needs and nobody wrote down is written from the way they work now |
+     | **Move to the model** | The labels are renamed, so the Issues keep them; the common rules replace the old ones, and what the project has of its own stays below them |
+
+4. **The rest**, a proposal for each row:
+
+   | Choice | Propose | Or |
+   | --- | --- | --- |
+   | Which projects | Those they work in now | Fewer: the rest join later |
+   | A project without a repository, or `gh` not logged in | GitHub: a private repository for it, and you give the command for `gh auth login`. Labels, the search over all projects and the phone need it | A file in the project, see [Without GitHub](#without-github) |
+   | Where do personal matters go | A private repository `home`; make it when there is none | One of the projects |
+   | The words for the states | `idea`, `todo`, `in-progress`, `waiting` | Any others |
+   | One board over all projects | The program `task-kit`: it keeps the card where the label says, opens in the browser and shows what waits for them | Labels alone: GitHub shows them all under `https://github.com/issues?q=is:open+user:ME+label:waiting` |
+
+5. **The plan**: which files and labels appear or change in which project, and what the person does themselves, `gh auth login` for example.
+
+A plain yes takes the proposals and allows the steps below. A project with an order of its own stays untouched until the person has chosen for it by name or for all such projects.
 
 ## 3. Rules into the projects
 
-For each project: the text from [rules.md](rules.md) with the agreed changes into `docs/agents/issue-tracker.md`, a file that is there keeps its own words below it, and one line in `AGENTS.md` or `CLAUDE.md`: “Tasks and ideas are Issues, their labels and rules: `docs/agents/issue-tracker.md`.” Skills in the project that speak of labels by other names get a line that says which is which. Then the labels: `gh label create`, or `gh label edit OLD --name NEW` for one that means the same, so that its Issues keep it. Commit by the project's own way of delivery.
+In every project one line in `AGENTS.md` or `CLAUDE.md` leads to the rules: “Tasks and ideas are Issues, their labels and rules: `docs/agents/issue-tracker.md`.” Commit by the project's own way of delivery.
+
+**The model.** The text from [rules.md](rules.md) with the agreed changes goes into `docs/agents/issue-tracker.md`; what the project has of its own stands below the second mark. Then the labels: `gh label create`, or `gh label edit OLD --name NEW` for one that means the same. Two old labels for one state → give their Issues the new one, and delete the old ones after a yes.
+
+**Their own order.** Its rules may stand where they are, the line leads there. They must answer four questions: what an agent may take, how it says that it is at work, how it says that the person is needed, who closes. Add only the missing answers, in the words of the project, after showing them.
+
+Skills in the project that speak of labels by other names get a line that says which is which. For Matt Pocock's: `needs-triage` is `idea`, `ready-for-agent` is `todo`, `needs-info` and `ready-for-human` are `waiting`, `wontfix` is closed as not planned.
 
 ## 4. The list of projects
 
 - **With `task-kit`**: install it by https://github.com/KirillSachkov/task-kit/blob/main/INSTALL.md, then
   1. `task-kit board new`, or `task-kit board ADDRESS` for one they have. `task-kit column` shows what its columns mean; correct a wrong guess: `task-kit column waiting "In review"`.
   2. `task-kit project FOLDER --what "which tasks belong here"` for each, in a few words that tell it from its neighbours. The one for personal matters says that it takes whatever fits nowhere else.
-  3. `task-kit label on` turns the labels on, makes the missing ones and gives each card the label of its column. Another word: `task-kit label todo ready`, with `--project P` for one project.
+  3. `task-kit label on` turns the labels on, makes the missing ones and gives each card the label of its column. Another word: `task-kit label todo ready`. For a project that keeps its own order name its labels first, with `--project P`. The board needs a label for each state: a missing one is added to that project, so say it in the plan; they refuse → the project stays off the board, and the line of step 5 names it.
   4. `task-kit use FILE` keeps the board and the list in a file of their own repository. The common rules as a text beside it, `"rules": "task-rules.md"` in that file: then `task-kit rules put P…` copies them into the projects and `task-kit check` names a copy that differs.
 - **Without it**: a file `tasks.md` in the repository for personal matters, a table with the project, its repository, its folder and which tasks belong there.
 
