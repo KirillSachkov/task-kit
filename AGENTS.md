@@ -2,7 +2,16 @@
 
 One person's tasks from all their projects on one board of GitHub: the program `task-kit` in Rust, a tab for Herdr in JavaScript, a page for the browser, and the skill `work-tasks` for agents.
 
-This repository is written for everybody. Code, tests, pictures and commits use invented names: `ann`, `home`, `shop`, `site`. Commits and issues are in Russian, everything for agents in English. Tasks and ideas are Issues, their labels and rules: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+This repository is written for everybody. Code, tests, pictures and commits use invented names: `ann`, `home`, `shop`, `site`. Commits and issues are in Russian, everything for agents in English.
+
+## Where to start
+
+| Task | Start here |
+| --- | --- |
+| Build, fix or change anything, merge, release | The `pipeline` skill with [the settings](docs/agents/project-settings.md) |
+| Discuss or plan a change | [Glossary and decisions](docs/agents/domain.md) |
+| Record a task or an idea, take the next one | [Issue tracker](docs/agents/issue-tracker.md). A skill names a label such as `ready-for-agent` → [its label here](docs/agents/triage-labels.md) |
+| Change these instructions or a skill | `writing-for-agents`. Skills in `.agents/skills` are copies from the library: change them with `skill-library`. `skill/work-tasks` is a part of this program and is changed here |
 
 ## Where things are
 
@@ -30,13 +39,4 @@ This repository is written for everybody. Code, tests, pictures and commits use 
 - A window draws what is kept at once and asks GitHub in the background.
 - `herdr/task-kit/model.js` is run by the tab and by the page in the browser: logic without drawing goes there, with a test.
 - Every text a person sees stands in both languages side by side: `l!("…", "…")` in Rust, `L('…', '…')` in JavaScript. Documents are pairs, `X.md` and `X.ru.md`.
-
-## Work
-
-1. `cargo test` and `node --test tests/*.test.mjs`. Tests run the real program against a made-up GitHub, `examples/fake-gh.rs`, in folders of their own; use the same variables (`Place::command` in `tests/cli.rs`) to try something by hand, so that no real board is touched.
-2. After a change in `herdr/`: `bench/bench push`, then look with a mouse, in both themes. After one in `web/`: 390, 820 and 1280 pixels, both themes.
-3. A new question to GitHub gets its answer in `examples/fake-gh.rs`, and is tried once on the real one, on a board made for it.
-4. Change the document that describes it in the same commit, and `CHANGELOG.md` with `CHANGELOG.ru.md` when a person will notice.
-5. Commit and push to `main`, check that CI is green. `./install.sh` puts the build on this computer.
-
-Release: the version in `Cargo.toml`, `cargo build` for `Cargo.lock`, a section `## [x.y.z] - date` in both changelogs, one commit; with CI green `git tag vX.Y.Z && git push origin vX.Y.Z`. Done when the line from the README installs that version on a clean Linux.
+- The document that describes a thing is changed in the same commit.
