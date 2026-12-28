@@ -4,6 +4,8 @@ The `pipeline` skill holds the order of work. Here is what this project decides.
 
 | Question | Here |
 | --- | --- |
+| Merge | Waits for the owner's «вливай» |
+| After the merge | [Release](#release) at once |
 | Delivery | Main: a task branch, then `git push origin HEAD:main` as a fast-forward. What a person will notice gets a line under `## [Unreleased]` in `CHANGELOG.md` and `CHANGELOG.ru.md` in the same change |
 | Workplace | A worktree `~/Worktrees/task-kit/<task>` from fresh `origin/main` |
 | Checks | `node --test tests/*.test.mjs && cargo test --release --locked && cargo clippy --release --locked --all-targets -- -D warnings && shellcheck install.sh .github/pack.sh bench/bench`: under a minute from a clean checkout |
