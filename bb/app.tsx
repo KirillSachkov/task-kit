@@ -4,9 +4,9 @@ import type { rpcContract } from './server'
 import page from './page.generated.js'
 import { connectFrame } from './frame.js'
 
-const title = 'Задачи'
 const lang = navigator.language.startsWith('ru') ? 'ru' : 'en'
 const L = (en:string,ru:string) => lang === 'ru' ? ru : en
+const title = L('Tasks','Задачи')
 
 function Panel() {
   const frame = useRef<HTMLIFrameElement>(null)

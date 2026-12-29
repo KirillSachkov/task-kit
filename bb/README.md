@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md)
 
-The **Задачи** panel uses the web page from this checkout and calls the installed
+The **Tasks** panel uses the web page from this checkout and calls the installed
 `~/.local/bin/task-kit ask` on the BB server machine. It opens no port.
 Set up task-kit first. For launches, configure `start` in task-kit's
 `config.json` with a command that accepts `{agent}` and reads the prompt on stdin.
