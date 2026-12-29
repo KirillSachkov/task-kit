@@ -1,5 +1,5 @@
 // The tasks in the browser, to look at, to give to an agent and to move, close or delete by hand; agents record them. The page asks the program (src/ask.rs) the same questions as the tab in Herdr; model.js is the tab's own.
-import { again, ago, board as columns, changed, choices, decided, doing, effect, filters, issues, model, search, sections, sign, tiles, tint } from './model.js';
+import { again, ago, board as columns, changed, choices, decided, doing, effect, filters, issues, model, search, sections, sign, threadAt, tiles, tint } from './model.js';
 
 // The program writes its language into the page.
 const ru = document.documentElement.lang === 'ru';
@@ -143,13 +143,14 @@ const byHand = t => ({ oncontextmenu: e => {
 
 // --- What a task looks like in a list
 
+const threadFor = url => threadAt(state.threads, url);
 const live = thread => {
   const s = doing(thread);
   return s && el(`span.${s}`, {}, s === 'works' ? el('span.turn', {}, draw('turn')) : dot('currentColor'), { works: L('works', 'работает'), asks: L('asks you', 'спрашивает'), broke: L('broke off', 'прервался'), rests: L('has finished', 'закончил') }[s]);
 };
 const bar = t => t.total > 0 && el('span', {}, el('span.bar', {}, el('b', { style: `width:${(100 * t.done) / t.total}%` })), `${t.done}/${t.total}`);
 const labels = (t, most) => [...t.labels.slice(0, most).map(([name, color]) => el('span', {}, dot(/^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'var(--dim)'), name)), t.labels.length > most && el('span', {}, `+${t.labels.length - most}`)];
-const facts = (t, { place = true, column = false, fold = null } = {}) => el('div.facts', {}, el('span', {}, place ? t.place.split('/').at(-1) : `#${t.number}`), column && (t.column || !t.open) && el('span', {}, t.open ? t.column : L('closed', 'закрыта')), !place && t.status && el('span', {}, t.status), t.stranger && el('span.stranger', {}, L(`by ${t.author}`, `от ${t.author}`)), fold ? el('button.fold', { 'aria-label': L('Subtasks', 'Подзадачи'), 'aria-expanded': fold.open, onclick: fold.press }, draw(fold.open ? 'down' : 'right'), bar(t)) : bar(t), labels(t, 2), el('span.late', {}, live(state.threads[t.url]) ?? when(t.at)));
+const facts = (t, { place = true, column = false, fold = null } = {}) => el('div.facts', {}, el('span', {}, place ? t.place.split('/').at(-1) : `#${t.number}`), column && (t.column || !t.open) && el('span', {}, t.open ? t.column : L('closed', 'закрыта')), !place && t.status && el('span', {}, t.status), t.stranger && el('span.stranger', {}, L(`by ${t.author}`, `от ${t.author}`)), fold ? el('button.fold', { 'aria-label': L('Subtasks', 'Подзадачи'), 'aria-expanded': fold.open, onclick: fold.press }, draw(fold.open ? 'down' : 'right'), bar(t)) : bar(t), labels(t, 2), el('span.late', {}, live(threadFor(t.url)) ?? when(t.at)));
 const at = url => (url ? `#/task/${encodeURIComponent(url)}` : '#/');
 const go = url => () => (location.hash = at(url));
 
@@ -193,7 +194,7 @@ function rows(list, more = {}) {
     } } : null;
     // A button may not hold a button, so a line is a link by its role.
     const open_ = { role: 'link', tabindex: 0, onkeydown: e => e.key === 'Enter' && e.target === e.currentTarget && go(t.url)(), ...byHand(t), onclick: e => e.target.closest('.fold, .status') || go(t.url)(), 'aria-current': t.url === state.url, 'data-url': t.url };
-    if (depth && !t.total) return el('div.line.small', pad, el('div.press', open_, status(t), el('span.name', {}, t.title), el('small', {}, live(state.threads[t.url]) ?? t.status ?? when(t.at))));
+    if (depth && !t.total) return el('div.line.small', pad, el('div.press', open_, status(t), el('span.name', {}, t.title), el('small', {}, live(threadFor(t.url)) ?? t.status ?? when(t.at))));
     return el('div.line', pad, el('div.press', open_, status(t), el('div', {}, el('div.name', {}, t.title), facts(t, { ...more, fold }))));
   }));
 }
@@ -303,10 +304,10 @@ function task() {
   const [out, ways, heads] = [[], [], []];
   if (state.error) out.push(el('div.bad', { role: 'alert' }, state.error));
   if (t) {
-    const thread = state.threads[url];
+    const thread = threadFor(url);
     if (t.parent) out.push(el('button.up', { onclick: go(t.parent) }, L('Part of ', 'Часть задачи '), `«${m.at.get(t.parent)?.title ?? `#${t.parent.split('/').at(-1)}`}»`));
     out.push(el('h2', {}, t.title), el('div.facts', {}, el('span', {}, `${t.author}, ${when(Date.parse(t.created))}${L(' ago', ' назад')}`), el('button.column-of', { title: L('Change the status', 'Сменить статус'), onclick: e => under(t, e) }, signOf(t), t.open ? t.column ?? L('open', 'открыта') : L('closed', 'закрыта'), draw('down')), t.status && el('span', { title: L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект') }, t.status), t.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), labels(t, 9)));
-    if (thread) out.push(el('div.box.thread', {}, el('span.facts', { style: 'margin:0' }, live(thread)), el('span.gap', {}, L('The thread is open in Herdr', 'Тред открыт в Herdr'))));
+    if (thread) out.push(el('div.box.thread', {}, el('span.facts', { style: 'margin:0' }, live(thread)), el('span.gap', {}, document.documentElement.dataset.bb ? L('The thread is open in BB', 'Тред открыт в BB') : L('The thread is open in Herdr', 'Тред открыт в Herdr'))));
     const agent = t.open && !thread && m.start && m.agents.length > 0;
     out.push(el('div.acts', {}, agent && button(state.start ? 'plain' : 'main', 'start', L('Give to an agent', 'Отдать агенту'), () => {
       state.start = !state.start;
@@ -340,7 +341,7 @@ function task() {
       if (subs.length) {
         // What is still to do comes first, what is done stays folded: a task may have dozens.
         const [left, made] = [subs.filter(u => u.open), subs.filter(u => !u.open)];
-        const row = u => el(`div.press${u.open ? '' : '.shut'}`, { role: 'link', tabindex: 0, onkeydown: e => e.key === 'Enter' && e.target === e.currentTarget && go(u.url)(), ...byHand(u), onclick: go(u.url) }, status(u), el('span', {}, u.title), el('small', {}, bar(u), live(state.threads[u.url]) ?? (u.open ? (u.status ?? '') : '')));
+        const row = u => el(`div.press${u.open ? '' : '.shut'}`, { role: 'link', tabindex: 0, onkeydown: e => e.key === 'Enter' && e.target === e.currentTarget && go(u.url)(), ...byHand(u), onclick: go(u.url) }, status(u), el('span', {}, u.title), el('small', {}, bar(u), live(threadFor(u.url)) ?? (u.open ? (u.status ?? '') : '')));
         out.push(part('under', L('Subtasks', 'Подзадачи'), el('div.facts', {}, bar({ done: made.length, total: subs.length })), el('div.under', {}, left.map(row), made.length > 0 && el('button.shut', { 'data-k': 'made', 'aria-expanded': state.made, onclick: () => {
           state.made = !state.made;
           task();

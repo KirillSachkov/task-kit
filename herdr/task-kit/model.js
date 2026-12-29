@@ -138,6 +138,7 @@ export function search(m, words) {
   const weight = t => (t.card ? 2 : 0) + (t.open ? 1 : 0);
   return m.tasks.filter(t => has(t, all)).sort((a, b) => weight(b) - weight(a) || b.at - a.at);
 }
+export const threadAt = (threads, url) => threads[url] ?? threads[url.toLowerCase()];
 // What a thread does, in one word: the command `kit threads` says it in its own.
 export const doing = thread => (!thread ? null : thread.state === 'working' || thread.state === 'new' ? 'works' : thread.state === 'asks the user' ? 'asks' : thread.state === 'broke off' ? 'broke' : 'rests');
 

@@ -4,6 +4,10 @@ English · [Русский](CHANGELOG.ru.md)
 
 What changes for the people who use task-kit. The versions are [SemVer](https://semver.org): before 1.0 a minor version may change how things work.
 
+## [Unreleased]
+
+- Open the task board in the BB sidebar with the [local plugin](bb/README.md).
+
 ## [0.2.1] - 2026-12-27
 
 - The setup of the skill `work-tasks` begins with what you have: a table of how tasks are kept in each project now, then the proposed labels on a task of yours. A project without an order gets the model; for one that has its own you see both side by side and choose, keep yours or move to the model. Until you choose, such a project stays untouched.

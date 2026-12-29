@@ -4,6 +4,8 @@ English · [Русский](README.ru.md)
 
 **Your tasks from every project on one board, for you and your AI agents.** Tell an agent what has to be done: it finds the project, records the task as a GitHub Issue and puts a card on your board. You see what waits for you, and give a task to an agent with one press.
 
+Open the task board in the BB sidebar with the [local plugin](bb/README.md).
+
 ![The Tasks tab in Herdr](docs/images/tab.png)
 
 ## Why

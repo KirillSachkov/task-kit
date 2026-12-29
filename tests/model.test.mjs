@@ -1,7 +1,7 @@
 // What the tab and the page in the browser share: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { again, ago, board, changed, choices, decided, doing, effect, filters, ideas, issues, model, newest, parts, search, sections, sign, tiles } from '../herdr/task-kit/model.js';
+import { again, ago, board, changed, choices, decided, doing, effect, filters, ideas, issues, model, newest, parts, search, sections, sign, threadAt, tiles } from '../herdr/task-kit/model.js';
 
 const task = (repo, number, title, more = {}) => ({ id: `${repo}${number}`, url: `https://github.com/ann/${repo}/issues/${number}`, repo: `ann/${repo}`, number, title, open: true, status: null, labels: [], parent: null, card: null, column: null, updated: `2026-12-${10 + number}T00:00:00Z`, ...more });
 const look = {
@@ -112,4 +112,10 @@ test('only the newest is worked on', async () => {
   await Promise.all([go(1), go(2), go(3)]);
   await new Promise(r => setTimeout(r, 20));
   assert.deepEqual(seen, [1, 3]);
+});
+
+test('a subtask finds its BB thread even if the repository has capitals', () => {
+  const sub = task('Shop', 2, 'The form');
+  const threads = { 'https://github.com/ann/shop/issues/2': { state: 'asks the user' } };
+  assert.equal(doing(threadAt(threads, sub.url)), 'asks');
 });

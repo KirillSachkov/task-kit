@@ -1,0 +1,22 @@
+// Executed in an opaque sandbox. No access to BB's origin, cookies or storage.
+export function connectFrame(key) {
+  const {port1,port2} = new MessageChannel()
+  const pending = new Map()
+  let sequence = 0
+  port1.onmessage = ({data}) => {
+    pending.get(data.id)?.(data.result)
+    pending.delete(data.id)
+  }
+  parent.postMessage({key},'*',[port2])
+  function request(data) {
+    return new Promise(resolve => {
+      const id = ++sequence
+      pending.set(id,resolve)
+      port1.postMessage({id,data})
+    })
+  }
+  window.fetch = async (url,options) => {
+    if (url !== '/ask' || options.method !== 'POST') return Response.error()
+    return Response.json(await request(JSON.parse(options.body)))
+  }
+}
