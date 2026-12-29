@@ -9,6 +9,6 @@ These seams are agreed; ask the owner only about a new kind of seam:
 - **A pure function of the program** whose cases a command reaches only with difficulty: `mod tests` in its own file in `src/`.
 - **Drawing in `web/` and `herdr/`** has no tests: it is looked at by [verify.md](verify.md), the state before the change included.
 
-One test covers one risk. While building run what the change touches; the checks of [the settings](project-settings.md) once at the end.
+One test covers one risk. Which tests are worth keeping, removing one, flaky ones: [tests.md](../../.agents/skills/pipeline/tests.md) of the `pipeline` skill. While building run what the change touches; the checks of [the settings](project-settings.md) once at the end.
 
 Tests may use only the made-up people and projects of `tests/seed.mjs`, never the real GitHub. A new question to GitHub gets its answer in `examples/fake-gh.rs`.
