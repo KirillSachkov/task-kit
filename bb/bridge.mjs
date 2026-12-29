@@ -12,7 +12,7 @@ export function threadStates(rows) {
     if (!key) continue
     const url = ('https://github.com/' + key[1] + '/issues/' + key[2]).toLowerCase()
     const state = row.hasPendingInteraction ? 'asks the user' :
-      ({active:'working',starting:'new',pending:'new',error:'broke off'})[row.status] ?? 'idle'
+      ({active:'working',stopping:'working',starting:'new',pending:'new',error:'broke off'})[row.status] ?? 'idle'
     if (priority.indexOf(state) > priority.indexOf(result[url]?.state)) result[url] = {state}
   }
   return result

@@ -19,4 +19,11 @@ export function connectFrame(key) {
     if (url !== '/ask' || options.method !== 'POST') return Response.error()
     return Response.json(await request(JSON.parse(options.body)))
   }
+  // Relative links in srcdoc resolve against BB's URL. Stay in this document.
+  document.addEventListener('click', event => {
+    const href = event.target.closest?.('a')?.getAttribute('href')
+    if (!href?.startsWith('#/task/')) return
+    event.preventDefault()
+    location.hash = href
+  })
 }
