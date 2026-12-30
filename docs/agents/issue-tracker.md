@@ -22,14 +22,14 @@ Other labels, like `bug`, say what kind of task it is and stay beside these.
 <!-- /tasks -->
 
 - An Issue to build names the goal, what the owner will have in the end, and has the heading «Что должно работать»: results a user can see or repeat, one per line. The review and the verification judge the change by them.
-- An Issue closes with the delivery of its change, by the merge of its PR or by hand with the result. Ready work that waits for «вливай» is `waiting`; a remark after the delivery is a new Issue.
+- An Issue closes with the delivery of its change, by the merge of its PR or by hand with the result. Ready work that waits for «вливай» is `waiting`.
 - An assignment to build is the owner's word to file its Issue. Work split by `to-tickets` files its tickets the same way.
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --label todo --body-file -`. Use the initial state from the rules above and a heredoc for the body.
+- **Create an issue**: `gh issue create --title "..." --label "<state>" --body-file -`. Use the initial state from the rules above and a heredoc for the body.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards. Without sub-issues, put `Part of #<parent>` at the top of the child body.
@@ -47,7 +47,7 @@ Name no person, agent, client or model in a title, heading, body or comment, and
 
 ## When a skill says "publish to the issue tracker"
 
-Use `to-spec` for a task or spec. Search for the goal across all states first. Extend the matching Issue with a comment or edit, keeping its state and prior decisions. Create an Issue only for a new goal. Check the saved result and return the link. Recording alone stops here.
+Use `to-spec` for a task or spec. Search across all states first. Extend the matching open Issue with a comment or edit, keeping its state and prior decisions. A new goal or feedback after delivery gets a new Issue. Check the saved result and return the link. Recording alone stops here.
 
 ## When a skill says "fetch the relevant ticket"
 

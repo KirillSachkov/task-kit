@@ -5,7 +5,7 @@ The `pipeline` skill holds the order of work. Here is what this project decides.
 | Question | Here |
 | --- | --- |
 | Merge | Show the checked result and evidence by default («сделай», «реализуй»). Mark the Issue [waiting](issue-tracker.md) and keep the branch. «Сделай и влей» or «вливай» authorizes the merge after checks without another prompt. |
-| After the merge | Follow `Test`. A manual [release](#release), installation or deployment requires an explicit request for that action. A push to `main` publishes [these files](#routes) immediately. Name that effect before pushing. For «влей без выпуска» stop before the push if it would publish them. |
+| After the merge | Follow `Test`. A manual [release](#release), installation or deployment requires an explicit request for that action. The [installers and setup guides](#routes) go live on push to `main`. Name that effect before pushing. For «влей без выпуска» stop before a push that changes them. |
 | Delivery | Main: a task branch, then `git push origin HEAD:main` as a fast-forward. What a person will notice gets a line under `## [Unreleased]` in `CHANGELOG.md` and `CHANGELOG.ru.md` in the same change |
 | Workplace | A worktree `~/Worktrees/task-kit/<task>` from fresh `origin/main` |
 | Checks | `node --test tests/*.test.mjs && cargo test --release --locked && cargo clippy --release --locked --all-targets -- -D warnings && shellcheck install.sh .github/pack.sh bench/bench`: under a minute from a clean checkout |
@@ -18,7 +18,7 @@ The `pipeline` skill holds the order of work. Here is what this project decides.
 
 Always full here, besides the common list:
 
-- `install.sh`, `install.ps1`, `INSTALL.md`, `skill/work-tasks/setup.md`: people, their agents and `task-kit upgrade` read them from `main`, so the push is their release;
+- `install.sh`, `install.ps1`, `INSTALL.md`, `INSTALL.ru.md`, `skill/work-tasks/setup.md`: people, their agents and `task-kit upgrade` read them from `main`, so the push is their release;
 - `src/life.rs`, `src/herdr.rs`, `src/rules.rs`: they write and delete files in a person's home and projects;
 - whatever changes what the program writes to a person's GitHub: labels, cards, comments, the end of a task;
 - the key and the host check of the page in `src/web.rs`.
