@@ -113,12 +113,16 @@ window.taskKitPanel = ({state,taskList,decision,L,el,popup,draw,change,again,dec
     instructions.rows=2
     instructions.placeholder=L('Optional. For example, start with a plan.','Необязательно. Например, сначала покажи план.')
     instructions.maxLength=4000
+    const privateText=el('span')
+    const updatePreview=()=>{privateText.textContent=instructions.value?'\n\n'+instructions.value:''}
+    instructions.oninput=updatePreview
     const name=input('',{maxlength:60})
     const preset=select([['',L('Custom','Вручную')],...profiles.map(p=>[p.name,p.name])])
     preset.onchange=()=>{
       const p=preferences.profiles.find(p=>p.name===preset.value)
       name.value=p?.name ?? ''
       instructions.value=p?.instructions ?? ''
+      updatePreview()
       agent.value=p?.agent ?? state.m.agents[0].id
     }
     const saveProfile=button(L('Save profile','Сохранить профиль'),read(async()=>{
@@ -137,8 +141,9 @@ window.taskKitPanel = ({state,taskList,decision,L,el,popup,draw,change,again,dec
       preset.onchange()
     }))
     const sure=input('',{type:'checkbox'})
-    const preview=el('pre',{},L('Loading…','Загрузка…'))
-    ask('text',{url:t.url}).then(r=>preview.textContent=r.text).catch(e=>preview.textContent=e.message)
+    const brief=el('span',{},L('Loading…','Загрузка…'))
+    const preview=el('pre',{},brief,privateText)
+    ask('text',{url:t.url}).then(r=>brief.textContent=r.text).catch(e=>preview.textContent=e.message)
     const settings=el('details',{},el('summary',{},L('Profiles and settings','Профили и настройки')),
       field(L('Profile','Профиль'),preset),field(L('Profile name','Название профиля'),name),
       group(saveProfile,remove),el('small',{},L('The launcher sets model, effort, permissions and workspace.',
