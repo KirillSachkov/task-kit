@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { defineRpcContract, type BbPluginApi } from '@get-bb/plugin-sdk'
 import { z } from 'zod'
-import { createBridge, question, linkThreads, reply, prefs, launchLock } from './bridge.mjs'
+import { createBridge, question, linkThreads, reply, prefs, launchLock, receipts } from './bridge.mjs'
 
 export const rpcContract = defineRpcContract({
   request: {input:question, output:z.record(z.string(),z.unknown())},
@@ -17,7 +17,7 @@ export default function plugin(bb:BbPluginApi) {
   const kv = bb.storage.kv
   const db = bb.storage.database()
   const launches = launchLock(db)
-  db.exec('CREATE TABLE IF NOT EXISTS receipts (url TEXT, id TEXT, queue TEXT, PRIMARY KEY(url,id))')
+  const delivery = receipts(db)
   db.exec('CREATE TABLE IF NOT EXISTS bindings (id TEXT, url TEXT, role TEXT, PRIMARY KEY (id,url))')
   db.exec('CREATE TABLE IF NOT EXISTS artifacts (file INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, name TEXT, bytes BLOB)')
   const bind = db.prepare('INSERT OR REPLACE INTO bindings VALUES (?,?,?)')
@@ -84,7 +84,7 @@ export default function plugin(bb:BbPluginApi) {
     async request(data,context) {
       if (context.experimental_caller.kind !== 'client') throw new Error('BB client only')
       const key = 'url' in data ? data.url.toLowerCase() : ''
-      const guard = ['start','clearLaunch','transfer','link','delete','upload'].includes(data.ask) ? key : data.ask==='reply' ? data.id : ''
+      const guard = ['start','clearLaunch','transfer','link','delete','upload','reply'].includes(data.ask) ? key : ''
       if (guard && busy.has(guard)) return {error:L('Already in progress','Уже выполняется')}
       if (guard) busy.add(guard)
       try {
@@ -123,21 +123,15 @@ export default function plugin(bb:BbPluginApi) {
           return {ok:true}
         }
         if (data.ask==='receipt') {
-          const last=db.prepare('SELECT queue FROM receipts WHERE url=? AND id=?').get(key,data.id) as {queue:string|null}|undefined
-          if (!last) return {state:'none'}
-          if (!last.queue) return {state:'sent'}
-          const queue=await bb.sdk.threads.queuedMessages.list({threadId:data.id})
-          const message=queue.find(m=>m.id===last.queue)
-          // Absence can also mean cancellation. Don't claim delivery.
-          return {state:message?.state??'check'}
+          const state=await delivery.state(key,data.id,()=>bb.sdk.threads.queuedMessages.list({threadId:data.id}))
+          return {state}
         }
         if (data.ask==='reply') {
           if (used.has(data.token)) throw new Error(L('Check the thread before retrying','Проверь тред перед повтором'))
           used.add(data.token)
           if (used.size>500) used.delete(used.values().next().value!)
-          const receipt=await reply(data,await threads(true),(input:Parameters<typeof bb.sdk.threads.send>[0])=>bb.sdk.threads.send(input))
-          db.prepare('INSERT OR REPLACE INTO receipts VALUES (?,?,?)').run(key,data.id,receipt.queueId)
-          return receipt
+          return await delivery.send(key,data.id,async()=>reply(data,await threads(true),
+            (input:Parameters<typeof bb.sdk.threads.send>[0])=>bb.sdk.threads.send(input)))
         }
         if (data.ask==='start') {
           if ((await threads(true))[key]) throw new Error(L('A thread already exists','Тред уже есть'))

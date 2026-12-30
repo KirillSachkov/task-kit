@@ -119,3 +119,26 @@ export function launchLock(db) {
     clear: url=>db.prepare('DELETE FROM launches WHERE url=?').run(url)
   }
 }
+
+// Empty string means an attempt with no acknowledgement, null means
+// immediate acceptance and a non-empty ID refers to the BB queue.
+export function receipts(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS receipts (url TEXT, id TEXT, queue TEXT, PRIMARY KEY(url,id))')
+  const write=db.prepare('INSERT OR REPLACE INTO receipts VALUES (?,?,?)')
+  return {
+    async send(url,id,dispatch) {
+      write.run(url,id,'')
+      const receipt=await dispatch()
+      write.run(url,id,receipt.delivery==='queued' ? receipt.queueId || '' : null)
+      return receipt
+    },
+    async state(url,id,list) {
+      const row=db.prepare('SELECT queue FROM receipts WHERE url=? AND id=?').get(url,id)
+      if (!row) return 'none'
+      if (row.queue==='') return 'unknown'
+      if (row.queue===null) return 'sent'
+      // Absence can also mean cancellation.
+      return (await list()).find(m=>m.id===row.queue)?.state??'check'
+    }
+  }
+}

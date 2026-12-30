@@ -121,3 +121,20 @@ test('uncertain launch stays locked after the panel reconnects until explicitly 
   assert.ok(first.begin(url))
   db.close()
 })
+
+test('a failed attempt cannot inherit the last successful receipt',async()=>{
+  const {receipts}=await import('./bridge.mjs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const db=new DatabaseSync(':memory:')
+  const log=receipts(db)
+  const url='https://github.com/ann/shop/issues/7', id='thr_a'
+  const state=()=>receipts(db).state(url,id,async()=>[])
+  await log.send(url,id,async()=>({delivery:'sent',queueId:null}))
+  assert.equal(await state(),'sent')
+  await assert.rejects(log.send(url,id,async()=>{throw Error('offline')}))
+  assert.equal(await state(),'unknown')
+  await log.send(url,id,async()=>({delivery:'queued',queueId:'q7'}))
+  assert.equal(await state(),'check')
+  assert.equal(await log.state(url,id,async()=>[{id:'q7',state:'failed_exhausted'}]),'failed_exhausted')
+  db.close()
+})

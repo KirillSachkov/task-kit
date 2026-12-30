@@ -45,7 +45,8 @@ The project checkout and the personal board are separate from plugin storage.
   or enter its id on a card. Detaching preserves the chat. Reply sends only
   to that thread and may resume it. For an approval, open the original form.
   Idle does not mean accepted. Delivery checks the last reply in the BB queue.
-  If the entry disappeared, check the thread before retrying.
+  If BB did not confirm the attempt or the queue entry disappeared, check
+  the thread before retrying.
 - Pick an issue via @ or # for a reference with current open/closed state.
   The assignment text stays in the source project. A response containing
   `::task-kit{issue="ann/shop#7"}` on its own line opens a live card on click.

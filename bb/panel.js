@@ -183,6 +183,7 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
     return read(async()=>{
       const {state:status}=await ask('receipt',{url:t.url,id})
       const statusText={
+        unknown:L('No confirmation. Check the thread before retrying','Нет подтверждения. Проверь тред перед повтором'),
         none:L('No reply from this card yet','Из этой карточки пока не отвечали'),
         sent:L('BB accepted the message','BB принял сообщение'),
         failed_exhausted:L('Failed. Open the thread','Ошибка отправки. Открой тред'),
