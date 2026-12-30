@@ -1,6 +1,6 @@
 // BB-only controls. The page owns its navigation and optimistic board;
 // modal drafts live outside its refreshable task and list nodes.
-window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,live,say,trouble,load,threads,take,threadFor}) => {
+window.taskKitPanel = ({state,taskList,decision,L,el,popup,draw,change,again,decided,copyFor,ask,view,go,render,rows,live,say,trouble,load,threads,take,threadFor}) => {
   const current = window.currentThread
   const by = id => document.getElementById(id)
   const button = (label,onclick,kind='plain') => el('button.'+kind,{type:'button',onclick},label)
@@ -110,6 +110,8 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
     const profiles=preferences.profiles
     const agent=select(state.m.agents.map(a=>[a.id,a.name]),state.m.agent)
     const instructions=area()
+    instructions.rows=2
+    instructions.placeholder=L('Optional. For example, start with a plan.','Необязательно. Например, сначала покажи план.')
     instructions.maxLength=4000
     const name=input('',{maxlength:60})
     const preset=select([['',L('Custom','Вручную')],...profiles.map(p=>[p.name,p.name])])
@@ -137,15 +139,21 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
     const sure=input('',{type:'checkbox'})
     const preview=el('pre',{},L('Loading…','Загрузка…'))
     ask('text',{url:t.url}).then(r=>preview.textContent=r.text).catch(e=>preview.textContent=e.message)
-    dialog(L('Delegate','Передать задачу')+' · '+t.repo+'#'+t.number,[
-      field(L('Profile','Профиль'),preset),field(L('Provider','Исполнитель'),agent),
-      el('small',{},L('Your launcher controls the model, reasoning level, permissions and worktree.',
-        'Модель, усилие, права и рабочую папку определяет настроенная команда запуска.')),
-      field(L('Extra instructions · private','Дополнительные инструкции · лично'),instructions),
-      el('details',{},el('summary',{},L('Save settings','Настроить профиль')),field(L('Profile name','Название профиля'),name),group(saveProfile,remove)),
-      el('details',{},el('summary',{},L('Assignment preview','Текст поручения')),preview),
+    const settings=el('details',{},el('summary',{},L('Profiles and settings','Профили и настройки')),
+      field(L('Profile','Профиль'),preset),field(L('Profile name','Название профиля'),name),
+      group(saveProfile,remove),el('small',{},L('The launcher sets model, effort, permissions and workspace.',
+        'Модель, глубину рассуждений, права и рабочую папку задаёт команда запуска.')))
+    const taskName=t.repo+'#'+t.number
+    dialog(L('Assign to an agent','Поручить агенту'),[
+      el('div.assignment',{},el('small',{},taskName),el('strong',{},t.title)),
+      field(L('Agent','Исполнитель'),agent),
+      field(L('Private instructions','Уточнение для агента'),instructions),
+      el('small',{},L('The agent will start work in a new chat. Your note stays out of GitHub.',
+        'Агент начнёт работу в новом чате. Уточнение не попадёт в GitHub.')),
+      settings,
+      el('details',{},el('summary',{},L('View assignment','Что получит агент')),preview),
       t.stranger && check(L('I have read this outside request and approve it','Я прочитал запрос стороннего автора и разрешаю запуск'),sure)
-    ],L('Start','Начать'),async()=>{
+    ],L('Start work','Запустить'),async()=>{
       if (!agent.value || (t.stranger&&!sure.checked)) throw Error(L('Check the provider and author','Проверь исполнителя и автора'))
       let result
       try {
@@ -155,14 +163,14 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
       }
       take(result)
       await threads()
-      return result.thread?L('Thread started','Тред запущен'):L('Launcher finished. Check the thread.','Команда выполнена. Проверь тред.')
+      return result.thread?L('Task assigned','Задача передана'):L('Launcher finished. Check the thread.','Команда выполнена. Проверь чат.')
     })
   }
 
   function bind(t,id,remove) {
     const thread=input(id ?? '',{placeholder:'thr_…',readonly:Boolean(id)})
-    dialog(remove?L('Detach thread','Отвязать тред'):L('Attach thread','Привязать тред'),
-      [el('b',{},t.title),field(L('Thread ID','ID треда'),thread)],remove?L('Detach','Отвязать'):L('Attach','Привязать'),async()=>{
+    dialog(remove?L('Unlink chat','Отвязать чат'):L('Link a chat','Связать с чатом'),
+      [el('b',{},t.title),field(L('Chat ID','Идентификатор чата'),thread)],remove?L('Detach','Отвязать'):L('Attach','Привязать'),async()=>{
         await ask('link',{url:t.url,id:thread.value.trim(),remove})
         await threads()
       })
@@ -173,7 +181,7 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
     body.oninput=()=>{token=crypto.randomUUID()}
     dialog(L('Reply in BB','Ответить в BB'),[el('b',{},t.title),el('code',{},item.id),
       field(L('Private message · may resume work','Личное сообщение · может возобновить работу'),body)],
-      L('Send to thread','Отправить в тред'),async()=>{
+      L('Send privately','Отправить лично'),async()=>{
         const result=await ask('reply',{id:item.id,url:t.url,body:body.value.trim(),token})
         await threads()
         return result.delivery==='queued'?L('Queued in BB','В очереди BB'):L('Sent to BB','Отправлено в BB')
@@ -183,23 +191,38 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
     return read(async()=>{
       const {state:status}=await ask('receipt',{url:t.url,id})
       const statusText={
-        unknown:L('No confirmation. Check the thread before retrying','Нет подтверждения. Проверь тред перед повтором'),
+        unknown:L('No confirmation. Check the thread before retrying','Нет подтверждения. Проверь чат перед повтором'),
         none:L('No reply from this card yet','Из этой карточки пока не отвечали'),
         sent:L('BB accepted the message','BB принял сообщение'),
-        failed_exhausted:L('Failed. Open the thread','Ошибка отправки. Открой тред'),
+        failed_exhausted:L('Failed. Open the thread','Ошибка отправки. Открой чат'),
         failed_retrying:L('BB is retrying','BB повторяет отправку'),
-        check:L('No longer queued. Check the thread','Сообщение вышло из очереди. Проверь тред')
+        check:L('No longer queued. Check the thread','Сообщение вышло из очереди. Проверь чат')
       }
       say(statusText[status]??L('Queued in BB','В очереди BB'))
     })
   }
+  // Use the same popover as the board. Close it before opening a dialog.
+  const option=(label,action,glyph)=>el('button',{role:'menuitem',onclick:()=>{
+    by('menu').hidePopover()
+    action()
+  }},el('span.glyph',{},glyph && draw(glyph)),el('span',{},label))
+  const more=(label,options,compact=false)=>el('button.'+(compact?'icon':'plain'),{
+    'aria-label':label,'aria-haspopup':'menu',title:label,onclick:e=>{
+      const r=e.currentTarget.getBoundingClientRect()
+      popup(options(),r.left,r.bottom+4)
+    }
+  },compact?draw('more'):[label,draw('down')])
+
   function team(t,items) {
-    const role={home:L('Coordinator','Координатор'),job:L('Worker','Исполнитель'),manual:L('Linked','Привязан')}
+    const role={home:L('Coordinator','Координатор'),job:L('Agent','Исполнитель'),manual:L('Linked chat','Связанный чат')}
     return items.map(i=>el('div.person',{},
-      button(role[i.role]+' ↗',read(()=>ask('openThread',{id:i.id})),'jump'),live(i),
-      el('code',{},i.id),i.state!=='asks the user' && button(L('Reply','Ответить'),()=>message(t,i)),
-      button(L('Delivery','Доставка'),checkDelivery(t,i.id),'jump'),
-      button('×',()=>bind(t,i.id,true),'detach')))
+      el('div.identity',{title:i.id},el('strong',{},role[i.role]),live(i)),
+      button(L('Open chat ↗','Открыть чат ↗'),read(()=>ask('openThread',{id:i.id})),'jump'),
+      i.state!=='asks the user' && button(L('Reply','Ответить'),()=>message(t,i)),
+      more(L('Chat options','Действия с чатом')+' · '+i.id,()=>[
+        option(L('Check delivery','Проверить доставку'),checkDelivery(t,i.id),'check'),
+        option(L('Unlink chat','Отвязать чат'),()=>bind(t,i.id,true),'minus')
+      ],true)))
   }
 
   function upload(t) {
@@ -228,7 +251,7 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
       el('a',{href,download:f.name}).click()
       setTimeout(()=>URL.revokeObjectURL(href),30000)
     })
-    return group(button(f.name+' ↓',download,'jump'),el('small',{},Math.ceil(f.size/1024)+' KB'),
+    return group(button(f.name+' ↓',download,'jump'),el('small',{},Math.ceil(f.size/1024)+L(' KB',' КБ')),
       button('×',()=>dialog(L('Remove local copy?','Удалить локальную копию?'),f.name,L('Remove','Удалить'),async()=>{
         await ask('forget',info)
         await load(t.url)
@@ -256,43 +279,59 @@ window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,liv
     }
     const files=whole.files??[]
     const prs=whole.changes??[]
+    const promote=decided(t,state.m)
+    const menu=more(L('More','Ещё'),()=>[
+      option(L('Edit task','Изменить задачу'),()=>editor(whole),'edit'),
+      promote && option(L(`Move to “${promote}”`,`Перенести в «${promote}»`),()=>change(t,'move',{to:promote}),'up'),
+      option(L('Comment on GitHub','Комментарий на GitHub'),()=>comment(task),'chat'),
+      option(L('Copy assignment','Скопировать поручение'),()=>copyFor(t.url),'copy'),
+      el('hr'),
+      !connected && option(current?L('Link this chat','Связать с этим чатом'):L('Link a chat','Связать с чатом'),()=>bind(task,current,false),'link'),
+      option(L('Add a file','Прикрепить файл'),()=>upload(task),'file'),
+      option(L('Add a subtask','Добавить подзадачу'),()=>relation(task,'child'),'plus'),
+      option(L('Add a blocker','Добавить зависимость'),()=>relation(task,'blocker'),'plus'),
+      el('hr'),
+      option(L('Transfer to another project','Перенести в другой проект'),()=>transfer(task),'right'),
+      t.open && option(L('Complete task','Завершить задачу'),()=>change(t,'done'),'check')
+    ])
+    const total=whole.blockedBy.length+whole.blocking.length+whole.under.length
+    const results=links.size+files.length+prs.length
     return [
       waiting && last && notice,
-      blocked && el('div.blocked',{},L('Blocked · resolve dependencies before starting','Запуск заблокирован · есть зависимости')),
+      blocked && el('div.blocked',{},L('Resolve dependencies before starting','Сначала заверши задачи, от которых зависит запуск')),
       ...team(task,items),
-      whole.pendingLaunch && !items.length && button(L('Check previous launch','Проверить прошлый запуск'),()=>{
-        dialog(L('Already started?','Поручение уже передано?'),
-          L('Check BB. Attach the thread if it exists. Only unlock if there is no active assignment.',
-            'Проверь BB. Если тред есть, привяжи его. Снимай блокировку только при отсутствии поручения.'),
-          L('Checked, unlock','Проверил, разблокировать'),async()=>{
-            await ask('clearLaunch',{url:task.url})
-            await load(task.url)
-          })
-      }),
-      group(task.open && !whole.pendingLaunch && !items.length && !blocked && (state.m.agents.length?
-        button(L('Delegate','Передать задачу'),()=>dispatch(task),'main'):
-        el('small',{},L('Configure the launcher to delegate','Для запуска настрой команду'))),
-        !connected && button(current?L('Attach this thread','Привязать этот тред'):L('Attach thread','Привязать тред'),()=>bind(task,current,false)),
-        button(L('Comment on GitHub','Комментарий на GitHub'),()=>comment(task)),
-        button(L('Edit','Изменить'),()=>editor(whole)),
-        button(L('Transfer','Перенести'),()=>transfer(task))),
+      group(
+        !t.open && button(L('Reopen task','Открыть снова'),()=>change(t,...again(t,state.m))),
+        whole.pendingLaunch && !items.length && button(L('Check previous launch','Проверить прошлый запуск'),()=>{
+          dialog(L('Already started?','Поручение уже передано?'),
+            L('Check BB. Attach the thread if it exists. Only unlock if there is no active assignment.',
+              'Проверь BB. Если чат есть, привяжи его. Снимай блокировку только при отсутствии поручения.'),
+            L('Checked, unlock','Проверил, разблокировать'),async()=>{
+              await ask('clearLaunch',{url:task.url})
+              await load(task.url)
+            })
+        }),
+        t.open && !whole.pendingLaunch && !items.length && !blocked && (state.m.agents.length?
+          button([draw('play'),L('Assign to an agent','Поручить агенту')],()=>dispatch(task),'main'):
+          el('small',{},L('Configure the launcher to delegate','Для запуска настрой команду'))),
+      menu),
       el('div.meta',{},[whole.priority,whole.due,...task.who.map(x=>'@'+x)].filter(Boolean).join(' · ')),
-      el('details.section',{open:blocked},el('summary',{},L('Relationships','Связи')+' · '+(whole.blockedBy.length+whole.blocking.length+whole.under.length)),
+      (total>0 || blocked) && el('details.section',{open:blocked},el('summary',{},L('Relationships','Связи')+' · '+total),
         el('b',{},L('Blocked by','Зависит от')),related(whole.blockedBy,'blocker'),
         el('b',{},L('Blocks','Блокирует')),related(whole.blocking),
         el('b',{},L('Subtasks','Подзадачи')),related(whole.under,'child'),
         group(button(L('+ Blocker','+ Зависимость'),()=>relation(task,'blocker')),button(L('+ Subtask','+ Подзадача'),()=>relation(task,'child')))),
-      el('details.section',{open:Boolean(files.length+prs.length+links.size)},el('summary',{},L('Results & files','Результаты и файлы')+' · '+(links.size+files.length+prs.length)),
+      results>0 && el('details.section',{},el('summary',{},L('Results & files','Результаты и файлы')+' · '+results),
         prs.map(p=>link(p.url,[p.state,p.checks,p.title].filter(Boolean).join(' · '))),[...links].map(url=>link(url,url)),
         files.map(f=>fileRow(task,f)),button(L('+ Local file','+ Локальный файл'),()=>upload(task)))
     ]
   }
 
   const order=select([['queue',L('Queue','Очередь')],['date',L('Recently updated','Сначала свежие')],['title',L('Title','Название')]],'queue',render)
-  const filter=select([['all',L('All tasks','Все задачи')],['open',L('Open','Открытые')],['work',L('With threads','С тредами')],['wait',L('Waiting for me','Ждёт меня')]],'all',render)
+  const filter=select([['all',L('All tasks','Все задачи')],['open',L('Open','Открытые')],['work',L('With chats','С чатами')],['wait',L('Waiting for me','Ждёт меня')]],'all',render)
   const bar=el('div.tools',{},filter,order,button(L('Folders','Папки'),folders))
   by('filter').after(bar)
-  const add=button(L('+ New','+ Создать'),()=>editor(),'main')
+  const add=button(L('+ New task','+ Задача'),()=>editor(),'main')
   by('top').append(add)
   by('views').prepend(el('button',{role:'tab','data-view':'list',onclick:view('list')},L('List','Список')))
   const folded=new Set()

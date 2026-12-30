@@ -4,7 +4,9 @@ import type { rpcContract } from './server'
 import page from './page.generated.js'
 import { connectFrame } from './frame.js'
 
-const lang = navigator.language.startsWith('ru') ? 'ru' : 'en'
+// BB registers the navigation label synchronously, before RPC is available.
+const viewer = navigator.language.startsWith('ru') ? 'ru' : 'en'
+const lang = page.lang ?? viewer
 const L = (en:string,ru:string) => lang === 'ru' ? ru : en
 const title = L('Tasks','Задачи')
 
@@ -38,8 +40,8 @@ function Panel({threadId,params}:{threadId?:string,params?:unknown}) {
     }
     window.addEventListener('message',handshake)
     const {body,css,js} = page
-    const script = '(' + connectFrame.toString() + ')(' + JSON.stringify(key) + ',' + JSON.stringify(threadId??null) + ',' + JSON.stringify(requested) + ');\n' + js
-    element.srcdoc = '<!doctype html><html data-bb="true" lang="' + lang + '"><head><meta charset="utf-8">' +
+    const script = 'await (' + connectFrame.toString() + ')(' + JSON.stringify(key) + ',' + JSON.stringify(threadId??null) + ',' + JSON.stringify(requested) + ');\n' + js
+    element.srcdoc = '<!doctype html><html data-bb="true" lang="' + viewer + '"><head><meta charset="utf-8">' +
       '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-' + key +
       '\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; base-uri \'none\'; form-action \'none\'">' +
       '<style>' + css + '</style></head><body>' + body + '<script type="module" nonce="' + key + '">' +

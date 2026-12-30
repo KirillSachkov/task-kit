@@ -53,13 +53,18 @@ test('a stopping thread keeps working until idle', () => {
   assert.equal(state('idle'),'idle')
 })
 
-test('links inside task text change the frame hash and leave external links alone', () => {
+test('links inside task text change the frame hash and leave external links alone', async () => {
   const doc = new EventTarget()
+  doc.documentElement = {lang:'en'}
   const location = {hash:''}
-  runInNewContext('(' + connectFrame.toString() + ')("test")', {
+  await runInNewContext('(' + connectFrame.toString() + ')("test")', {
     document:doc, location, window:{}, parent:{postMessage(){}},
-    MessageChannel:class { port1 = {}; port2 = {} },
+    MessageChannel:class { port1 = {postMessage({id,data}){
+      assert.equal(data.ask,'locale')
+      this.onmessage({data:{id,result:{lang:'ru'}}})
+    }}; port2 = {} },
   })
+  assert.equal(doc.documentElement.lang,'ru')
   function click(href) {
     const link = {getAttribute:name => name === 'href' ? href : null}
     const event = new Event('click',{cancelable:true})
@@ -137,4 +142,17 @@ test('a failed attempt cannot inherit the last successful receipt',async()=>{
   assert.equal(await state(),'check')
   assert.equal(await log.state(url,id,async()=>[{id:'q7',state:'failed_exhausted'}]),'failed_exhausted')
   db.close()
+})
+
+test('BB follows the language chosen in task-kit, including a change after installation',async t=>{
+  const home=await mkdtemp(join(tmpdir(),'tasks-'))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const dir=join(home,'.config','task-kit')
+  await mkdir(dir,{recursive:true})
+  const run=createBridge(home,{})
+  assert.deepEqual(await run({ask:'locale'}),{lang:null})
+  for(const lang of ['ru','en','auto']) {
+    await writeFile(join(dir,'config.json'),JSON.stringify({lang,start:['private']}))
+    assert.deepEqual(await run({ask:'locale'}),{lang:lang==='auto'?null:lang})
+  }
 })

@@ -1,13 +1,13 @@
 import { homedir } from 'node:os'
 import { defineRpcContract, type BbPluginApi } from '@get-bb/plugin-sdk'
 import { z } from 'zod'
-import { createBridge, question, linkThreads, reply, prefs, launchLock, receipts } from './bridge.mjs'
+import { createBridge, question, linkThreads, reply, prefs, launchLock, receipts, panelLanguage } from './bridge.mjs'
 
 export const rpcContract = defineRpcContract({
   request: {input:question, output:z.record(z.string(),z.unknown())},
 })
 
-const L = (en:string,ru:string) => process.env.LANG?.startsWith('ru') ? ru : en
+const L = (en:string,ru:string) => (panelLanguage(homedir()) ?? process.env.LANG)?.startsWith('ru') ? ru : en
 type Links = Record<string, Record<string,string>>
 type Entry = {url:string, title:string, repo:string, number:number, column:string|null, open:boolean}
 const ref = (t:Entry) => t.repo+'#'+t.number
@@ -116,7 +116,7 @@ export default function plugin(bb:BbPluginApi) {
           throw new Error(L('Remove the local files first','Сначала удали локальные вложения из карточки'))
         if (data.ask==='link') {
           const row = await bb.sdk.threads.get({threadId:data.id})
-          if (row.id!==data.id || row.archivedAt!=null) throw new Error(L('Unavailable thread','Тред недоступен'))
+          if (row.id!==data.id || row.archivedAt!=null) throw new Error(L('Unavailable thread','Чат недоступен'))
           bind.run(data.id,key,data.remove?'off':'manual')
           launches.clear(key)
           until=0
@@ -127,14 +127,14 @@ export default function plugin(bb:BbPluginApi) {
           return {state}
         }
         if (data.ask==='reply') {
-          if (used.has(data.token)) throw new Error(L('Check the thread before retrying','Проверь тред перед повтором'))
+          if (used.has(data.token)) throw new Error(L('Check the thread before retrying','Проверь чат перед повтором'))
           used.add(data.token)
           if (used.size>500) used.delete(used.values().next().value!)
           return await delivery.send(key,data.id,async()=>reply(data,await threads(true),
             (input:Parameters<typeof bb.sdk.threads.send>[0])=>bb.sdk.threads.send(input)))
         }
         if (data.ask==='start') {
-          if ((await threads(true))[key]) throw new Error(L('A thread already exists','Тред уже есть'))
+          if ((await threads(true))[key]) throw new Error(L('A thread already exists','Чат уже есть'))
           const detail = await run({ask:'detail',url:data.url,html:false})
           if (detail.error) return detail
           if (!Array.isArray(detail.blockedBy) || detail.count>detail.blockedBy.length ||

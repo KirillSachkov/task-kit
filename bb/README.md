@@ -21,14 +21,23 @@ bb plugin install "$PWD"
 Keep this directory. To roll back, run `bb plugin disable task-kit` or install
 the previous built directory with the same install command from there.
 
+## Assigning a task
+
+1. Open a card and choose **Assign to an agent**. Check the agent, add optional private instructions or choose a saved profile under Profiles and settings.
+2. Select **Start work**. Work starts in a chat. A board task moves to In progress.
+3. **Open chat** shows the conversation. **Reply** sends a private message. The chat menu offers Check delivery.
+4. After reviewing the result, choose **More → Complete task**. The same menu lets you copy an assignment without starting work, post on GitHub, edit, attach files or add dependencies. Click the status below the title to change columns.
+
 ## Working in the panel
+
+Set the language with `task-kit lang en` or `task-kit lang ru` and reopen the panel. In automatic mode the panel follows BB. BB registers the sidebar label from the plugin build. Rebuild and reinstall to change that label after switching languages.
 
 Build and use the CLI and the panel from the same revision. BB calls
 `ask -` with JSON on stdin. The previous binary cannot read these requests.
 The project checkout and the personal board are separate from plugin storage.
 
 - Switch between board, project and list. Folders and sorting in the list do
-  not reorder GitHub. Click New to record an idea or a task.
+  not reorder GitHub. Click + New task to record an idea or a task.
 - Edit, comment, transfer and link existing issues under Relationships.
   Take an issue off the personal board before linking it as a subtask.
   Check the destination. A public repository needs explicit permission.
@@ -44,7 +53,7 @@ The project checkout and the personal board are separate from plugin storage.
 - A title marker seeds a durable link. Open Tasks in a thread to attach it,
   or enter its id on a card. Detaching preserves the chat. Reply sends only
   to that thread and may resume it. For an approval, open the original form.
-  Idle does not mean accepted. Delivery checks the last reply in the BB queue.
+  Idle does not mean accepted. Check delivery shows the last reply in the BB queue.
   If BB did not confirm the attempt or the queue entry disappeared, check
   the thread before retrying.
 - Pick an issue via @ or # for a reference with current open/closed state.

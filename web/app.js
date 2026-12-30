@@ -24,7 +24,12 @@ const draw = name => {
   }
   return s;
 };
-const ICON = { right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'], contents: ['M4 6h16', 'M8 12h12', 'M8 18h12'], more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'], minus: ['M5 12h14'], up: ['M5 4h14', 'M12 20V9', 'M7 14l5-5 5 5'], trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'] };
+const ICON = {
+  edit: ['M15 5l4 4M4 20l5-1L21 7a2.83 2.83 0 0 0-4-4L5 15z'],
+  chat: ['M20 3H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3v3l5-3h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z', 'M7 9h10M7 13h6'],
+  link: ['M9 15l6-6M10 6l2-2a5.66 5.66 0 1 1 8 8l-2 2M14 18l-2 2a5.66 5.66 0 1 1-8-8l2-2'],
+  file: ['M21 11 12 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8'],
+  right: ['m9 6 6 6-6 6'], down: ['m6 9 6 6 6-6'], left: ['m15 6-6 6 6 6'], x: ['M6 6l12 12', 'M18 6 6 18'], check: ['m5 12 5 5 9-10'], plus: ['M12 5v14', 'M5 12h14'], sync: ['M20 11a8 8 0 0 0-14.500-4L3 9.500', 'M3 4v5.500h5.500', 'M4 13a8 8 0 0 0 14.500 4l2.500-2.500', 'M21 20v-5.500h-5.500'], play: ['M7 4.500v15l12-7.500z'], copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], out: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v6H4V6h6'], box: ['M5 5h14v14H5z'], turn: ['M12 3a9 9 0 1 0 9 9'], contents: ['M4 6h16', 'M8 12h12', 'M8 18h12'], more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'], minus: ['M5 12h14'], up: ['M5 4h14', 'M12 20V9', 'M7 14l5-5 5 5'], trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'] };
 // How far a task is: the same signs as in the tab.
 const SIGNS = { idea: '<path d="M5.800 11.200c0-1.300-2-2.200-2-4.700a4.200 4.200 0 0 1 8.400 0c0 2.500-2 3.400-2 4.700zM6.300 13.800h3.400"/>', idle: '<circle cx="8" cy="8" r="6" stroke-dasharray="2.2 1.57"/>', todo: '<circle cx="8" cy="8" r="6"/>', doing: '<circle cx="8" cy="8" r="6"/><path class="full" d="M8 4.500a3.500 3.500 0 0 1 0 7z"/>', waiting: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM7.100 4.200h1.800v4.800H7.100zM7.100 10.200h1.800v1.800H7.100z"/>', done: '<path class="full" fill-rule="evenodd" d="M8 1.200a6.800 6.800 0 1 0 0 13.600A6.800 6.800 0 0 0 8 1.200zM11.900 6.300 7.300 10.900 4.400 8l1.200-1.200 1.700 1.700 3.400-3.400z"/>' };
 const icon = (name, press, title, more = {}) => el('button.icon', { onclick: press, title, 'aria-label': title, ...more }, draw(name));
@@ -120,14 +125,21 @@ function menu(t, x, y) {
     t.card && row(draw('minus'), L('Take off the board', 'Убрать с доски'), act('off'), false, '', L('Stays open in its project', 'Останется открытой в проекте')),
     row(draw('trash'), L('Delete…', 'Удалить…'), () => {
       box.replaceChildren(el('div.sure', {}, el('b', {}, L('Delete the task for good?', 'Удалить задачу навсегда?')), el('p', {}, L('Its text and comments go too, GitHub does not give them back. To keep them, choose “Will not do”.', 'Текст и комментарии тоже исчезнут, GitHub их не вернёт. Чтобы они остались, выбери «Не буду делать».')), el('div.acts', {}, el('button.plain.bad', { onclick: act('delete') }, L('Delete', 'Удалить')), el('button.plain', { onclick: close, autofocus: true }, L('Cancel', 'Отмена')))));
-      put();
+      placeMenu(box, x, y);
       box.querySelector('[autofocus]').focus();
     }, false, '.bad', L('For good, with its text', 'Навсегда, вместе с текстом')),
   ];
-  const put = () => Object.assign(box.style, { left: `${Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8))}px`, top: `${Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8))}px` });
+  popup(list, x, y);
+}
+function placeMenu(box, x, y) {
+  Object.assign(box.style, { left: `${Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8))}px`, top: `${Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8))}px` });
+}
+function popup(list, x, y) {
+  const box = $('menu');
   box.replaceChildren(...list.filter(Boolean));
   box.showPopover();
-  put();
+  box.scrollTop = 0;
+  placeMenu(box, x, y);
   box.querySelector('button').focus();
 }
 const under = (t, e) => {
@@ -313,7 +325,7 @@ function task() {
     out.push(el('h2', {}, t.title), el('div.facts', {}, el('span', {}, `${t.author}, ${when(Date.parse(t.created))}${L(' ago', ' назад')}`), el('button.column-of', { title: L('Change the status', 'Сменить статус'), onclick: e => under(t, e) }, signOf(t), t.open ? t.column ?? L('open', 'открыта') : L('closed', 'закрыта'), draw('down')), t.status && el('span', { title: L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект') }, t.status), t.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), labels(t, 9)));
     if (thread && !extras) out.push(el('div.box.thread', {}, el('span.facts', { style: 'margin:0' }, live(thread)), el('span.gap', {}, document.documentElement.dataset.bb ? L('The thread is open in BB', 'Тред открыт в BB') : L('The thread is open in Herdr', 'Тред открыт в Herdr'))));
     const agent = !extras && t.open && !thread && m.start && m.agents.length > 0;
-    out.push(el('div.acts', {}, agent && button(state.start ? 'plain' : 'main', 'start', L('Give to an agent', 'Отдать агенту'), () => {
+    if (!extras) out.push(el('div.acts', {}, agent && button(state.start ? 'plain' : 'main', 'start', L('Give to an agent', 'Отдать агенту'), () => {
       state.start = !state.start;
       task();
     }, 'play'), decided(t, m) ? button('plain', 'decide', decided(t, m), () => change(t, 'move', { to: decided(t, m) }), 'check') : t.open ? button('plain', 'done', L('Done', 'Готово'), () => change(t, 'done'), 'check') : button('plain', 'again', L('Open again', 'Открыть снова'), () => change(t, ...again(t, m)), 'sync'), button('plain', 'copy', L('Copy for an agent', 'Скопировать для агента'), () => copyFor(url), 'copy')));
@@ -375,12 +387,12 @@ function task() {
     if (to) box.scrollTo({ top: to.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.querySelector('.head').offsetHeight - 8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
   const least = Math.min(...heads.map(h => Number(h.tagName[1])));
-  const nav = ways.length > 0 && el('nav', { 'aria-label': L('Parts of the task', 'Разделы задачи') }, ways.map(([id, name, side]) => el('button', { onclick: reach(id), 'data-k': `way-${id}` }, name, side && el('i', {}, String(side)))), heads.length > 1 && icon('contents', () => {
+  const nav = (ways.length > (extras ? 1 : 0) || heads.length > 1) && el('nav', { 'aria-label': L('Parts of the task', 'Разделы задачи') }, ways.map(([id, name, side]) => el('button', { onclick: reach(id), 'data-k': `way-${id}` }, name, side && el('i', {}, String(side)))), heads.length > 1 && icon('contents', () => {
     state.contents = !state.contents;
     task();
   }, L('Contents of the text', 'Содержание текста'), { 'aria-expanded': state.contents, 'data-k': 'contents' }));
   const list = state.contents && heads.length > 1 && el('div.heads', {}, heads.map((h, i) => el('button', { style: `padding-left:${10 + (Number(h.tagName[1]) - least) * 16}px`, onclick: reach(`h${i}`) }, h.textContent)));
-  box.replaceChildren(el('div.head', {}, el('header', {}, icon('x', go(null), L('Close', 'Закрыть')), el('span', {}, t?.ref ?? ''), t && icon('more', e => under(t, e), L('Status, delete', 'Статус, удаление')), icon('out', () => window.open(url, '_blank', 'noreferrer'), L('Open on GitHub', 'Открыть на GitHub'))), nav, list), el('div.inner', {}, out.filter(Boolean)));
+  box.replaceChildren(el('div.head', {}, el('header', {}, icon('x', go(null), L('Close', 'Закрыть')), el('span', {}, t?.ref ?? ''), t && (!extras || !whole) && icon('more', e => under(t, e), L('Status, delete', 'Статус, удаление')), icon('out', () => window.open(url, '_blank', 'noreferrer'), L('Open on GitHub', 'Открыть на GitHub'))), nav, list), el('div.inner', {}, out.filter(Boolean)));
   box.scrollTop = top;
   if (held) box.querySelector(`[data-k="${held}"]`)?.focus({ preventScroll: true });
 }
@@ -468,7 +480,7 @@ setInterval(() => {
 }, 1000);
 setInterval(() => document.hidden || threads(), 5000);
 document.addEventListener('visibilitychange', () => document.hidden || look().then(() => sync(60000)));
-const extras = window.taskKitPanel?.({state, taskList, decision, L, el, ask, view, go, render, rows, live, say, trouble, load, threads, take, sync, threadFor});
+const extras = window.taskKitPanel?.({state, taskList, decision, L, el, popup, draw, change, again, decided, copyFor, ask, view, go, render, rows, live, say, trouble, load, threads, take, sync, threadFor});
 await look();
 route();
 extras?.ready();

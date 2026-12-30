@@ -1,3 +1,5 @@
+import { homedir } from 'node:os'
+import { panelLanguage } from './bridge.mjs'
 import { build } from 'esbuild'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -14,4 +16,4 @@ const bundle = await build({
   }}],
 })
 const js = bundle.outputFiles[0].text
-await writeFile('page.generated.js','export default ' + JSON.stringify({body,css,js}) + '\n')
+await writeFile('page.generated.js','export default ' + JSON.stringify({body,css,js,lang:panelLanguage(homedir())}) + '\n')

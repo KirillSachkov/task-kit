@@ -26,7 +26,6 @@
 .related,.person { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
 .person { background:var(--back); border:1px solid var(--line); border-radius:9px; margin:6px 0; padding:4px 8px; font-size:12px }
 .person .jump { font-weight:600; padding:0 }
-.person code { color:var(--muted); flex:1; overflow-wrap:anywhere }
 .detach { color:var(--muted); margin-left:auto; padding:6px }
 .detach:hover { color:var(--bad) }
 .meta { display:flex; gap:9px; color:var(--accent); font-size:13px }
@@ -49,5 +48,19 @@
 #task .inner { gap:10px }
 #task .inner .acts, .notice, .person { margin:2px 0 }
 .meta:empty {display:none}
-.person code {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:64px}
-@media(max-width:620px) { .person code {order:4; flex-basis:100%} }
+#task .main { background:#415fc3; color:white; border-color:transparent; font-weight:550 }
+#task .main svg { fill:currentColor; stroke-width:1 }
+#task .acts .plain { height:34px }
+#task .plain svg { width:13px; height:13px }
+#menu { max-height:calc(100vh - 16px); overflow:auto; max-width:calc(100vw - 16px) }
+.person .identity { display:grid; gap:2px; margin-right:auto }
+.identity span { display:inline-flex; gap:4px; align-items:center }
+.person .jump { margin-right:6px; color:var(--link) }
+.person .icon { width:26px; padding:0 }
+.editor .assignment { display:grid; gap:3px; border-left:3px solid var(--accent); padding:4px 12px }
+.editor .assignment strong { font-size:15px }
+.editor textarea[rows="2"] { min-height:64px }
+.editor .control + small { display:block; margin-bottom:12px; line-height:1.55 }
+.editor details { border-top:1px solid var(--line) }
+.editor details summary:hover { color:var(--fg) }
+.editor small { font-size:13px }

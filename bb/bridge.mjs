@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 
 import { delimiter, join } from 'node:path'
@@ -5,7 +6,7 @@ import { z } from 'zod'
 
 export async function reply(q,view,send) {
   const item = view[q.url.toLowerCase()]?.items.find(i=>i.id===q.id)
-  if (!item || item.state==='asks the user') throw new Error('Open the thread / Открой тред')
+  if (!item || item.state==='asks the user') throw new Error('Open the chat / Открой чат')
   const result = await send({threadId:q.id,mode:'auto',input:[{type:'text',text:q.body,mentions:[]}]})
   return {delivery:result.delivery,queueId:result.queuedMessage?.id??null}
 }
@@ -25,6 +26,7 @@ export const prefs = z.strictObject({
 })
 export const question = z.discriminatedUnion('ask', [
   z.strictObject({ask:z.literal('threads')}),
+  z.strictObject({ask:z.literal('locale')}),
   z.strictObject({ask:z.literal('clearLaunch'),url}),
   z.strictObject({ask:z.literal('receipt'),url,id}),
   z.strictObject({ask:z.literal('upload'),url,name:title.regex(/^[^/\\\x00-\x1f]+$/),bytes:z.base64().max(2796204)}),
@@ -48,14 +50,24 @@ export const question = z.discriminatedUnion('ask', [
 ])
 
 
-export function createBridge(home) {
+// Only the explicit choice may cross into the page. In automatic mode
+// the panel uses the language of the viewer, including on remote devices.
+export function panelLanguage(home,env=process.env) {
+  const dir=env.TASK_KIT_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home,'.config'),'task-kit')
+  try {
+    const {lang}=JSON.parse(readFileSync(join(dir,'config.json'),'utf8'))
+    return lang==='ru'||lang==='en' ? lang : null
+  } catch { return null }
+}
+
+export function createBridge(home,source=process.env) {
   const bin = join(home,'.local/bin')
   const program = join(bin,'task-kit')
   const env = {HOME:home, PATH:[bin,process.env.PATH,'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'].filter(Boolean).join(delimiter)}
   for (const key of ['LANG','TMPDIR','USER','SSH_AUTH_SOCK','LOGNAME','XDG_CONFIG_HOME','XDG_CACHE_HOME','TASK_KIT_CONFIG_DIR','TASK_KIT_CACHE_DIR','TASK_KIT_GH']) {
-    if (process.env[key]) env[key] = process.env[key]
+    if (source[key]) env[key] = source[key]
   }
-  const L = (en,ru) => env.LANG?.startsWith('ru') ? ru : en
+  const L = (en,ru) => (panelLanguage(home,env) ?? env.LANG)?.startsWith('ru') ? ru : en
   async function invoke(data) {
     try {
       const stdout = await new Promise((resolve,reject)=>{
@@ -76,6 +88,7 @@ export function createBridge(home) {
   }
   return async data => {
     const q = question.parse(data)
+    if (q.ask==='locale') return {lang:panelLanguage(home,env)}
     if (q.ask === 'start') {
       const current = await invoke({ask:'look'})
       if (current.error) return current
