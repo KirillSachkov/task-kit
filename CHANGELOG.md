@@ -4,7 +4,7 @@ English · [Русский](CHANGELOG.ru.md)
 
 What changes for the people who use task-kit. The versions are [SemVer](https://semver.org): before 1.0 a minor version may change how things work.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-30
 
 - Manage GitHub issues, dependencies and linked threads in BB. Reply privately, attach files and reuse launch profiles.
 
