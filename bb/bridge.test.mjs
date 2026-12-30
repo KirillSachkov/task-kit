@@ -31,10 +31,11 @@ test('only the configured command can start a selected provider', async t => {
   await assert.rejects(run({ask:'look'}),/task-kit/)
   const install = start => writeFile(join(bin,'task-kit'), `#!/bin/sh
 [ "$1" = ask ] || exit 1
-if [ "$2" = '{"ask":"look"}' ]; then
+data=$(cat)
+if [ "$data" = '{"ask":"look"}' ]; then
   echo '{"start":"${start}","agents":[{"id":"codex"},{"id":"claude"},{"id":"other"}]}'
 else
-  echo "$2"
+  echo "$data"
 fi`,{mode:0o700})
   const data = {ask:'start',url:'https://github.com/Ann/Shop/issues/7',agent:'claude'}
   await install('herdr')
@@ -71,4 +72,37 @@ test('links inside task text change the frame hash and leave external links alon
   assert.equal(location.hash,route)
   assert.equal(click('https://example.org/'),false)
   assert.equal(location.hash,route)
+})
+
+test('both roles survive renaming, and detached threads stay detached', async () => {
+  const { linkThreads } = await import('./bridge.mjs')
+  const rows = [{id:'thr_a',title:'[home:ann/shop#7]',status:'idle'},
+    {id:'thr_b',title:'[job:ann/shop#7]',status:'active'}]
+  const links = {}
+  const url = 'https://github.com/ann/shop/issues/7'
+  linkThreads(rows,links)
+  const renamed = rows.map(r => ({...r,title:'new title'}))
+  assert.deepEqual(linkThreads(renamed,links)[url].items.map(t=>t.role),['home','job'])
+  links.thr_b[url] = 'off'
+  assert.deepEqual(linkThreads(rows,links)[url].items.map(t=>t.id),['thr_a'])
+})
+
+test('private replies require a linked thread and are never retried as comments', async () => {
+  const {reply} = await import('./bridge.mjs')
+  const url = 'https://github.com/ann/shop/issues/7'
+  const delivered = []
+  const send = async input => { delivered.push(input); return {delivery:'queued'} }
+  const q = {url,id:'thr_a',body:'Check again'}
+  await assert.rejects(async()=>reply(q,{},send))
+  await reply(q,{[url]:{items:[{id:q.id}]}},send)
+  assert.deepEqual(delivered,[{threadId:'thr_a',mode:'auto',input:[{type:'text',text:'Check again',mentions:[]}]}])
+})
+
+test('private artifacts use bounded binary input and cannot be sent as GitHub fields',async()=>{
+  const {question}=await import('./bridge.mjs')
+  const url='https://github.com/ann/shop/issues/7'
+  const upload={ask:'upload',url,name:'report.html',bytes:'YQ=='}
+  assert.ok(question.safeParse(upload).success)
+  for(const q of [{...upload,bytes:'bad!'},{...upload,name:'../report'},{...upload,ask:'comment',body:'secret'}])
+    assert.equal(question.safeParse(q).success,false)
 })

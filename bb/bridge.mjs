@@ -1,38 +1,56 @@
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 
 export function threadStates(rows) {
-  const result = {}
-  const priority = ['idle','broke off','new','working','asks the user']
-  for (const row of rows) {
-    if (row.deletedAt != null || row.isArchived || row.archivedAt != null) continue
-    const key = /^\[(?:job|home):([\w.-]+\/[\w.-]+)#(\d+)\]/i.exec(row.title ?? '')
-    if (!key) continue
-    const url = ('https://github.com/' + key[1] + '/issues/' + key[2]).toLowerCase()
-    const state = row.hasPendingInteraction ? 'asks the user' :
-      ({active:'working',stopping:'working',starting:'new',pending:'new',error:'broke off'})[row.status] ?? 'idle'
-    if (priority.indexOf(state) > priority.indexOf(result[url]?.state)) result[url] = {state}
-  }
-  return result
+  const view = linkThreads(rows.map((r,i)=>({...r,id:String(i)})),{})
+  return Object.fromEntries(Object.entries(view).map(([url,{state}])=>[url,{state}]))
+}
+
+export async function reply(q,view,send) {
+  const item = view[q.url.toLowerCase()]?.items.find(i=>i.id===q.id)
+  if (!item || item.state==='asks the user') throw new Error('Open the thread / Открой тред')
+  const result = await send({threadId:q.id,mode:'auto',input:[{type:'text',text:q.body,mentions:[]}]})
+  return {delivery:result.delivery}
 }
 
 const url = z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/i)
 const have = z.int().optional()
 const provider = z.enum(['codex','claude'])
+const id = z.string().regex(/^thr_[a-z0-9_-]+$/i)
+const body = z.string().max(65536)
+const title = z.string().trim().min(1).max(256)
+const project = z.string().min(1).max(256)
+const consent = {public:z.boolean().optional()}
+const instructions = z.string().max(4000).optional()
+export const prefs = z.strictObject({
+  profiles:z.array(z.strictObject({name:title,agent:provider,instructions})).max(12),
+  folders:z.array(z.strictObject({repo:project,name:title})).max(200)
+})
 export const question = z.discriminatedUnion('ask', [
   z.strictObject({ask:z.literal('threads')}),
+  z.strictObject({ask:z.literal('upload'),url,name:title.regex(/^[^/\\\x00-\x1f]+$/),bytes:z.base64().max(2796204)}),
+  z.strictObject({ask:z.enum(['download','forget']),url,file:z.int().positive()}),
+  z.strictObject({ask:z.literal('preferences'),value:prefs.optional()}),
+  z.strictObject({ask:z.literal('link'),url,id,remove:z.boolean()}),
+  z.strictObject({ask:z.literal('reply'),url,id,body:body.min(1),token:z.uuid()}),
+  z.strictObject({ask:z.literal('detail'),url,html:z.boolean()}),
+  z.strictObject({ask:z.literal('create'),project,title,body,idea:z.boolean(),...consent}),
+  z.strictObject({ask:z.literal('comment'),url,body,...consent}),
+  z.strictObject({ask:z.literal('edit'),url,title,body,previous:body,was:z.string(),...consent}),
+  z.strictObject({ask:z.literal('transfer'),url,project,...consent}),
+  z.strictObject({ask:z.literal('relation'),url,kind:z.enum(['child','blocker']),other:url,remove:z.boolean(),...consent}),
   z.strictObject({ask:z.literal('look'), have}),
   z.strictObject({ask:z.literal('sync'), have, older:z.int().nonnegative()}),
   z.strictObject({ask:z.literal('task'), url, html:z.boolean()}),
   z.strictObject({ask:z.enum(['text','first','reopen','off','delete']), url}),
   z.strictObject({ask:z.literal('move'), url, to:z.string().min(1).max(1024)}),
   z.strictObject({ask:z.literal('done'), url, dropped:z.boolean().optional()}),
-  z.strictObject({ask:z.literal('start'), url, agent:provider, worktree:z.literal(false).optional(), stranger:z.boolean().optional()}),
+  z.strictObject({ask:z.literal('start'), url, agent:provider, instructions, worktree:z.literal(false).optional(), stranger:z.boolean().optional()}),
 ])
 
-const exec = promisify(execFile)
+
 export function createBridge(home) {
   const bin = join(home,'.local/bin')
   const program = join(bin,'task-kit')
@@ -43,7 +61,12 @@ export function createBridge(home) {
   const L = (en,ru) => env.LANG?.startsWith('ru') ? ru : en
   async function invoke(data) {
     try {
-      const {stdout} = await exec(program,['ask',JSON.stringify(data)],{env,cwd:home,timeout:300000,maxBuffer:16*1024*1024})
+      const stdout = await new Promise((resolve,reject)=>{
+        const child = execFile(program,['ask','-'],{env,cwd:home,timeout:300000,maxBuffer:16*1024*1024},
+          (error,out)=>error ? reject(error) : resolve(out))
+        child.stdin.on('error',reject)
+        child.stdin.end(JSON.stringify(data))
+      })
       const result = JSON.parse(stdout)
       if (result.agents) {
         result.agents = result.start === 'command' ? result.agents.filter(a => provider.safeParse(a.id).success) : []
@@ -64,4 +87,27 @@ export function createBridge(home) {
     }
     return invoke(q)
   }
+}
+
+// Import historical coordinator markers once. A renamed thread keeps its
+// binding, and a manual detach overrides the old title permanently.
+export function linkThreads(rows, links) {
+  const view = {}
+  const rank = ['idle','broke off','new','working','asks the user']
+  for (const row of rows) {
+    if (!row.id || row.deletedAt != null || row.isArchived || row.archivedAt != null) continue
+    const key = /^\[(job|home):([\w.-]+\/[\w.-]+)#(\d+)\]/i.exec(row.title ?? '')
+    if (key && !Object.hasOwn(links,row.id)) {
+      links[row.id] = {['https://github.com/'+key[2].toLowerCase()+'/issues/'+key[3]]: key[1].toLowerCase()}
+    }
+    for (const [url,role] of Object.entries(links[row.id] ?? {})) {
+      if (role === 'off') continue
+      const state = row.hasPendingInteraction ? 'asks the user' :
+        ({active:'working',stopping:'working',starting:'new',pending:'new',error:'broke off'})[row.status] ?? 'idle'
+      const group = view[url] ??= {state,items:[]}
+      if (rank.indexOf(state)>rank.indexOf(group.state)) group.state=state
+      group.items.push({id:row.id,role,state})
+    }
+  }
+  return view
 }

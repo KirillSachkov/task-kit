@@ -1,5 +1,5 @@
 //! What the windows ask, the tab in Herdr and the page in the browser alike: one question in JSON, one answer.
-//! A window shows the tasks, gives one to an agent and lets the person move, close and delete it. Recording a task and writing under it is for agents, with the commands (main.rs).
+//! The BB panel also publishes explicitly submitted forms through the same task operations as the CLI.
 //! Answers hold facts, the window finds the words for them.
 use crate::{github, settings::{Local, ROLES, Settings, repo_of}, start, system, tasks::{self, Snapshot, Task}};
 use anyhow::{Context, Result, bail};
@@ -27,7 +27,55 @@ pub fn answer(q: &Value) -> Result<Value> {
     let mut k = tasks::known(&s)?;
     let k = &mut k;
     match what {
-        "task" => { let (repo, n) = task()?; whole(k, &repo, n, q["html"] == true) }
+        "task" | "detail" => { let (repo, n) = task()?; whole(k, &repo, n, q["html"] == true, what == "detail") }
+        "create" => {
+            let column = if q["idea"] == true { "idea" } else { "todo" };
+            let t = tasks::add(k,&s,word(q,"project").context("project")?,word(q,"title").context("title")?,q["body"].as_str().context("body")?,column,q["public"]==true)?;
+            Ok(json!({"url":t.url}))
+        }
+        "comment" | "transfer" => {
+            let (repo,n) = task()?;
+            let public = q["public"] == true;
+            let t = if what == "transfer" {
+                tasks::transfer(k,&s,&repo,n,word(q,"project").context("project")?,public)?
+            } else {
+                tasks::comment(k,&repo,n,&tasks::Note{text:word(q,"body"),public})?
+            };
+            Ok(json!({"url":t.url}))
+        }
+        "relation" => {
+            let (repo,n) = task()?;
+            let (other,num) = tasks::address(&s,word(q,"other").context("other")?,Path::new("."))?;
+            let (t,public) = tasks::fresh(k,&repo,n)?;
+            let (u,visible) = tasks::fresh(k,&other,num)?;
+            if (public || visible) && q["public"] != true {
+                bail!(l!("Confirm the public link", "Подтверди публичную связь"))
+            }
+            if t.id == u.id { bail!(l!("Choose another task", "Выбери другую задачу")) }
+            let child = match word(q,"kind") { Some("child") => true, Some("blocker") => false, _ => bail!("kind") };
+            github::relation(&t.id,&u.id,child,q["remove"].as_bool().context("remove")?)?;
+            for item in [t,u] {
+                let (new,_) = tasks::fresh(k,&item.repo,item.number)?;
+                k.learn(&new,None)?;
+            }
+            Ok(json!({"url":tasks::url(&repo,n)}))
+        }
+        "edit" => {
+            let (repo, n) = task()?;
+            let v = github::issue(&repo, n, Some(&k.board.id))?;
+            if v["body"] != q["previous"] || v["title"] != q["was"] {
+                bail!(l!("The text changed. Reopen the task.", "Текст изменился. Открой задачу заново."))
+            }
+            let title = word(q,"title").context("title")?.trim();
+            let body = q["body"].as_str().context("body")?;
+            if title.is_empty() || (v["public"] != false && q["public"] != true) {
+                bail!(l!("Check the title and confirm public posting", "Проверь название и подтверди публикацию"))
+            }
+            github::edit(v["id"].as_str().context("id")?,title,body)?;
+            let (t, _) = tasks::fresh(k,&repo,n)?;
+            k.learn(&t,None)?;
+            Ok(json!({"url":t.url}))
+        }
         "text" => { let (repo, n) = task()?; let (t, public) = tasks::fresh(k, &repo, n)?; Ok(json!({ "text": start::text(&t, public) })) }
         // To a column by its name; the one of the closed closes it.
         "move" => {
@@ -43,7 +91,7 @@ pub fn answer(q: &Value) -> Result<Value> {
         "delete" => { let (repo, n) = task()?; tasks::delete(k, &repo, n)?; look(&s, None) }
         "start" => {
             let (repo, n) = task()?;
-            let (_, thread) = begin(k, &repo, n, &start::Ask { agent: word(q, "agent"), model: word(q, "model"), effort: word(q, "effort"), worktree: q["worktree"] == true, again: q["again"] == true, stranger: q["stranger"] == true })?;
+            let (_, thread) = begin(k, &repo, n, &start::Ask { instructions: word(q,"instructions"), agent: word(q, "agent"), model: word(q, "model"), effort: word(q, "effort"), worktree: q["worktree"] == true, again: q["again"] == true, stranger: q["stranger"] == true })?;
             let mut v = look(&s, None)?;
             v["thread"] = json!(thread);
             Ok(v)
@@ -94,17 +142,29 @@ fn look(s: &Settings, have: Option<i64>) -> Result<Value> {
 
 /// The labels without the one of the state: the column beside them says the same.
 fn kinds(s: &Settings, mut t: Task) -> Task { let w = s.labels(&t.repo); t.labels.retain(|l| w.said(std::slice::from_ref(l)).is_empty()); t }
-fn whole(k: &Snapshot, repo: &str, n: u64, html: bool) -> Result<Value> {
-    let v = github::issue(repo, n, Some(&k.board.id))?;
+fn whole(k: &Snapshot, repo: &str, n: u64, html: bool, detail: bool) -> Result<Value> {
+    let v = github::detailed_issue(repo, n, Some(&k.board.id),detail)?;
     let mut t = Task::of(&v).context("GitHub")?;
     if let Some(id) = v["card"]["id"].as_str() { t.card = Some(id.into()); t.column = v["card"]["fieldValueByName"]["name"].as_str().map(str::to_owned); }
     let said = |b: &Value| { let b = b.as_str().unwrap_or(""); if html { draw(b) } else { plain(b) } };
-    Ok(json!({
+    let mut out = json!({
         "task": kinds(&Settings::read()?, t), "public": v["public"], "body": said(&v["body"]),
         "comments": v["said"]["nodes"].as_array().into_iter().flatten().map(|c| json!({ "author": c["author"]["login"].as_str().unwrap_or("ghost"), "at": c["createdAt"], "url": c["url"], "stranger": !matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")), "text": said(&c["body"]) })).collect::<Vec<_>>(),
         "earlier": v["said"]["totalCount"].as_u64().unwrap_or(0).saturating_sub(30),
         "under": v["subIssues"]["nodes"].as_array().into_iter().flatten().filter_map(Task::of).collect::<Vec<_>>(),
-    }))
+    });
+    if detail {
+        out["raw"] = v["body"].clone();
+        for key in ["blockedBy","blocking"] { out[key] = v[key]["nodes"].clone(); }
+        out["changes"] = v["closedByPullRequestsReferences"]["nodes"].as_array().into_iter().flatten().map(|pr| json!({
+            "url":pr["url"], "title":pr["title"], "state":pr["state"],
+            "checks":pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
+        })).collect::<Vec<_>>().into();
+        out["count"] = v["blockedBy"]["totalCount"].clone();
+        out["priority"] = v["card"]["priority"]["name"].clone();
+        out["due"] = v["card"]["due"]["date"].as_str().or_else(||v["card"]["target"]["date"].as_str()).into();
+    }
+    Ok(out)
 }
 
 fn options() -> Options { Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_GFM }

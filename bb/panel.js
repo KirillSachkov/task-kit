@@ -1,0 +1,311 @@
+// BB-only controls. The page owns its navigation and optimistic board;
+// modal drafts live outside its refreshable task and list nodes.
+window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load,threads,take,threadFor}) => {
+  const current = window.currentThread
+  const by = id => document.getElementById(id)
+  const button = (label,onclick,kind='plain') => el('button.'+kind,{type:'button',onclick},label)
+  const input = (value='',attrs={}) => el('input',{value,...attrs})
+  const area = (value='') => el('textarea',{rows:5,maxlength:65536},value)
+  const field = (name,control) => el('label.control',{},name,control)
+  const select = (options,value,onchange) => el('select',{onchange},options.map(([id,label])=>el('option',{value:id,selected:id===value},label)))
+  const check = (name,box) => el('label.tick',{},box,name)
+  const read = f => async () => {try {await f()} catch(e) {say(e.message)}}
+  const link = (href,label) => el('a',{href,target:'_blank',rel:'noreferrer'},label)
+  const group = (...kids) => el('div.acts',{},...kids)
+  let preferences={profiles:[],folders:[]}
+  const save = async value => { preferences=await ask('preferences',{value}); render() }
+  const projects = () => state.m.projects.map(p=>[p.repo,p.name+' · '+p.repo])
+  const folder = repo => preferences.folders.find(f=>f.repo===repo)?.name ?? L('Projects','Проекты')
+  const projectPicker = repo => select(projects(),repo)
+  const success = L('Saved','Сохранено')
+
+  function dialog(title,content,action,submit) {
+    const error=el('div.bad',{role:'alert'})
+    const ok=button(action,async()=>{
+      if (ok.disabled) return
+      ok.disabled=true
+      cancel.disabled=true
+      error.textContent=''
+      try {
+        const message=await submit()
+        box.close()
+        if (message) say(message)
+      } catch(e) {
+        error.textContent=e.message
+      } finally { ok.disabled=cancel.disabled=false }
+    },'main')
+    const cancel=button(L('Cancel','Отмена'),()=>box.close())
+    const box=el('dialog.editor',{onclose:()=>box.remove(),oncancel:e=>{if(ok.disabled)e.preventDefault()}},
+      el('h2',{},title),content,error,group(cancel,ok))
+    document.body.append(box)
+    box.showModal()
+    return box
+  }
+
+  async function refresh(url) {
+    state.kept.clear()
+    take(await ask('look'))
+    if (url && state.url!==url) go(url)()
+    else if (url) await load(url)
+  }
+
+  function publish(action,items,make) {
+    const consent=input('',{type:'checkbox'})
+    const note=check(L('I checked the text and allow public posting if the repository is public',
+      'Текст проверен. Разрешаю публикацию, если репозиторий открыт'),consent)
+    for (const item of items) {
+      item.addEventListener('input',()=>{consent.checked=false})
+    }
+    dialog(action,[...items,note],L('Save on GitHub','Сохранить на GitHub'),async()=>{
+      const {ask:op,...data}=make()
+      const result=await ask(op,{...data,public:consent.checked})
+      // A failed refresh must never invite a second submission.
+      try { await refresh(result.url) } catch(e){trouble(e.message)}
+      return success
+    })
+  }
+  function editor(whole) {
+    const t=whole?.task
+    const target=projectPicker(state.view==='project'?state.repo:state.m.projects.find(p=>p.name===state.only)?.repo)
+    const title=input(t?.title,{maxlength:256})
+    const body=area(whole?.raw)
+    const idea=input('',{type:'checkbox',checked:true})
+    publish(t?L('Edit','Изменить')+' · '+t.repo+'#'+t.number:L('New task','Новая задача'),[
+      ...(t?[]:[field(L('Project','Проект'),target)]),
+      field(L('Title','Название'),title),field(L('Description · Markdown','Описание · Markdown'),body),
+      ...(t?[]:[check(L('Save as idea','Сохранить как идею'),idea)])
+    ],()=>t?{ask:'edit',url:t.url,title:title.value,body:body.value,previous:whole.raw,was:t.title}:
+      {ask:'create',project:target.value,title:title.value,body:body.value,idea:idea.checked})
+  }
+  function comment(t) {
+    const body=area()
+    publish('GitHub · '+t.repo+'#'+t.number,[field(L('Post a comment without starting work','Опубликовать комментарий без запуска работы'),body)],
+      ()=>({ask:'comment',url:t.url,body:body.value}))
+  }
+  function transfer(t) {
+    const target=projectPicker(t.repo)
+    publish(L('Transfer','Перенести')+' · '+t.repo+'#'+t.number,[field(L('Destination including all comments','Куда перенести вместе со всеми комментариями'),target)],
+      ()=>({ask:'transfer',url:t.url,project:target.value}))
+  }
+  function relation(t,kind,remove) {
+    const options=state.m.tasks.filter(k=>k.url!==t.url).map(k=>[k.url,k.ref+' · '+k.title])
+    const target=select(remove?[[remove.url,remove.title]]:options)
+    const name=kind==='child'?L('Subtask','Подзадача'):L('Blocked by','Зависит от')
+    publish((remove?L('Unlink','Отвязать'):L('Link','Связать'))+' · '+t.repo+'#'+t.number,[field(name,target)],
+      ()=>({ask:'relation',url:t.url,kind,other:target.value,remove:Boolean(remove)}))
+  }
+
+  function folders() {
+    const project=projectPicker(state.repo)
+    const value=()=>preferences.folders.find(f=>f.repo===project.value)?.name ?? ''
+    const name=input(value(),{maxlength:80,placeholder:L('Leave empty to ungroup','Очисти, чтобы убрать из папки')})
+    project.onchange=()=>{name.value=value()}
+    dialog(L('Group projects','Группировка проектов'),[field(L('Project','Проект'),project),field(L('Folder in BB','Папка в BB'),name)],L('Save','Сохранить'),async()=>{
+      const folders=preferences.folders.filter(f=>f.repo!==project.value)
+      if(name.value.trim()) folders.push({repo:project.value,name:name.value.trim()})
+      await save({...preferences,folders})
+    })
+  }
+  function dispatch(t) {
+    const profiles=preferences.profiles
+    const agent=select(state.m.agents.map(a=>[a.id,a.name]),state.m.agent)
+    const instructions=area()
+    instructions.maxLength=4000
+    const name=input('',{maxlength:60})
+    const preset=select([['',L('Custom','Вручную')],...profiles.map(p=>[p.name,p.name])])
+    preset.onchange=()=>{
+      const p=preferences.profiles.find(p=>p.name===preset.value)
+      name.value=p?.name ?? ''
+      instructions.value=p?.instructions ?? ''
+      agent.value=p?.agent ?? state.m.agents[0].id
+    }
+    const saveProfile=button(L('Save profile','Сохранить профиль'),read(async()=>{
+      if(!name.value.trim() || !agent.value) throw Error(L('Name the profile and select a provider','Назови профиль и выбери исполнителя'))
+      const p={name:name.value.trim(),agent:agent.value,instructions:instructions.value}
+      await save({...preferences,profiles:[...preferences.profiles.filter(x=>x.name!==p.name),p]})
+      if(!Array.from(preset.options).some(o=>o.value===p.name)) preset.add(new Option(p.name,p.name))
+      preset.value=p.name
+      saveProfile.textContent=success
+    }))
+    const remove=button(L('Remove profile','Удалить профиль'),read(async()=>{
+      if(!preset.value) return
+      await save({...preferences,profiles:preferences.profiles.filter(x=>x.name!==preset.value)})
+      preset.remove(preset.selectedIndex)
+      preset.value=''
+      preset.onchange()
+    }))
+    const sure=input('',{type:'checkbox'})
+    const preview=el('pre',{},L('Loading…','Загрузка…'))
+    ask('text',{url:t.url}).then(r=>preview.textContent=r.text).catch(e=>preview.textContent=e.message)
+    dialog(L('Delegate','Передать задачу')+' · '+t.repo+'#'+t.number,[
+      field(L('Profile','Профиль'),preset),field(L('Provider','Исполнитель'),agent),
+      el('small',{},L('Your launcher controls the model, reasoning level, permissions and worktree.',
+        'Модель, усилие, права и рабочую папку определяет настроенная команда запуска.')),
+      field(L('Extra instructions · private','Дополнительные инструкции · лично'),instructions),
+      el('details',{},el('summary',{},L('Save settings','Настроить профиль')),field(L('Profile name','Название профиля'),name),group(saveProfile,remove)),
+      el('details',{},el('summary',{},L('Assignment preview','Текст поручения')),preview),
+      t.stranger && check(L('I have read this outside request and approve it','Я прочитал запрос стороннего автора и разрешаю запуск'),sure)
+    ],L('Start','Начать'),async()=>{
+      if (!agent.value || (t.stranger&&!sure.checked)) throw Error(L('Check the provider and author','Проверь исполнителя и автора'))
+      const result=await ask('start',{url:t.url,agent:agent.value,instructions:instructions.value,stranger:sure.checked})
+      take(result)
+      await threads()
+      return result.thread?L('Thread started','Тред запущен'):L('Launcher finished. Check the thread.','Команда выполнена. Проверь тред.')
+    })
+  }
+
+  function bind(t,id,remove) {
+    const thread=input(id ?? '',{placeholder:'thr_…',readonly:Boolean(id)})
+    dialog(remove?L('Detach thread','Отвязать тред'):L('Attach thread','Привязать тред'),
+      [el('b',{},t.title),field(L('Thread ID','ID треда'),thread)],remove?L('Detach','Отвязать'):L('Attach','Привязать'),async()=>{
+        await ask('link',{url:t.url,id:thread.value.trim(),remove})
+        await threads()
+      })
+  }
+  function message(t,item) {
+    const body=area()
+    let token=crypto.randomUUID()
+    body.oninput=()=>{token=crypto.randomUUID()}
+    dialog(L('Reply in BB','Ответить в BB'),[el('b',{},t.title),el('code',{},item.id),
+      field(L('Private message · may resume work','Личное сообщение · может возобновить работу'),body)],
+      L('Send to thread','Отправить в тред'),async()=>{
+        const result=await ask('reply',{id:item.id,url:t.url,body:body.value.trim(),token})
+        await threads()
+        return result.delivery==='queued'?L('Queued in BB','В очереди BB'):L('Sent to BB','Отправлено в BB')
+      })
+  }
+  function team(t,items) {
+    const role={home:L('Coordinator','Координатор'),job:L('Worker','Исполнитель'),manual:L('Linked','Привязан')}
+    return items.map(i=>el('div.person',{},
+      button(role[i.role]+' ↗',read(()=>ask('openThread',{id:i.id})),'jump'),live(i),
+      el('code',{},i.id),i.state!=='asks the user' && button(L('Reply','Ответить'),()=>message(t,i)),
+      button('×',()=>bind(t,i.id,true),'detach')))
+  }
+
+  function upload(t) {
+    const file=input('',{type:'file'})
+    dialog(L('Attach in BB','Прикрепить в BB'),[field(L('Private copy · up to 2 MB','Локальная копия · до 2 МБ'),file)],
+      L('Attach','Прикрепить'),async()=>{
+        const f=file.files[0]
+        if(!f || f.size>2097152) throw Error(L('Choose a file up to 2 MB','Выбери файл до 2 МБ'))
+        const reader=new FileReader()
+        const bytes=await new Promise((resolve,reject)=>{
+          reader.onload=()=>resolve(reader.result.split(',')[1])
+          reader.onerror=()=>reject(reader.error)
+          reader.readAsDataURL(f)
+        })
+        await ask('upload',{url:t.url,name:f.name,bytes})
+        await load(t.url)
+        return success
+      })
+  }
+  function fileRow(t,f) {
+    const info={url:t.url,file:f.file}
+    const download=read(async()=>{
+      const {bytes}=await ask('download',info)
+      const blob=new Blob([Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))],{type:'application/octet-stream'})
+      const href=URL.createObjectURL(blob)
+      el('a',{href,download:f.name}).click()
+      setTimeout(()=>URL.revokeObjectURL(href),30000)
+    })
+    return group(button(f.name+' ↓',download,'jump'),el('small',{},Math.ceil(f.size/1024)+' KB'),
+      button('×',()=>dialog(L('Remove local copy?','Удалить локальную копию?'),f.name,L('Remove','Удалить'),async()=>{
+        await ask('forget',info)
+        await load(t.url)
+      }),'detach'))
+  }
+  function actions(t,whole,thread) {
+    if(!whole) return [el('small',{},L('Loading details…','Загружаю подробности…'))]
+    const task=whole.task
+    const items=thread?.items ?? []
+    const connected=items.some(i=>i.id===current)
+    const blocked=(whole.blockedBy??[]).some(k=>k.state!=='CLOSED') || whole.count>whole.blockedBy?.length
+    const waiting=state.m.columns.find(c=>c.name===task.column)?.role==='waiting'
+    const last=whole.comments.at(-1)
+    const notice=el('div.notice')
+    if(waiting && last) {
+      const doc=new DOMParser().parseFromString(last.text,'text/html')
+      notice.append(el('strong',{},L('Waiting for you','Ждёт тебя')),el('div',{},doc.body.textContent.slice(0,600)))
+    }
+    const related=(list,kind)=>list.map(u=>el('div.related',{},
+      button((u.state==='CLOSED'?'✓ ':'')+u.title,go(u.url),'jump'),
+      kind && button(L('Unlink','Отвязать'),()=>relation(task,kind,u),'detach')))
+    const links=new Set()
+    for(const text of [whole.raw,...whole.comments.map(c=>c.text)]) {
+      for(const url of text.match(/https?:\/\/[^\s<>"')]+/g)??[]) links.add(url)
+    }
+    const files=whole.files??[]
+    const prs=whole.changes??[]
+    return [
+      waiting && last && notice,
+      blocked && el('div.blocked',{},L('Blocked · resolve dependencies before starting','Запуск заблокирован · есть зависимости')),
+      ...team(task,items),
+      group(task.open && !items.length && !blocked && (state.m.agents.length?
+        button(L('Delegate','Передать задачу'),()=>dispatch(task),'main'):
+        el('small',{},L('Configure the launcher to delegate','Для запуска настрой команду'))),
+        !connected && button(current?L('Attach this thread','Привязать этот тред'):L('Attach thread','Привязать тред'),()=>bind(task,current,false)),
+        button(L('Comment on GitHub','Комментарий на GitHub'),()=>comment(task)),
+        button(L('Edit','Изменить'),()=>editor(whole)),
+        button(L('Transfer','Перенести'),()=>transfer(task))),
+      el('div.meta',{},[whole.priority,whole.due,...task.who.map(x=>'@'+x)].filter(Boolean).join(' · ')),
+      el('details.section',{open:blocked},el('summary',{},L('Relationships','Связи')+' · '+(whole.blockedBy.length+whole.blocking.length+whole.under.length)),
+        el('b',{},L('Blocked by','Зависит от')),related(whole.blockedBy,'blocker'),
+        el('b',{},L('Blocks','Блокирует')),related(whole.blocking),
+        el('b',{},L('Subtasks','Подзадачи')),related(whole.under,'child'),
+        group(button(L('+ Blocker','+ Зависимость'),()=>relation(task,'blocker')),button(L('+ Subtask','+ Подзадача'),()=>relation(task,'child')))),
+      el('details.section',{open:Boolean(files.length+prs.length+links.size)},el('summary',{},L('Results & files','Результаты и файлы')+' · '+(links.size+files.length+prs.length)),
+        prs.map(p=>link(p.url,[p.state,p.checks,p.title].filter(Boolean).join(' · '))),[...links].map(url=>link(url,url)),
+        files.map(f=>fileRow(task,f)),button(L('+ Local file','+ Локальный файл'),()=>upload(task)))
+    ]
+  }
+
+  const order=select([['queue',L('Queue','Очередь')],['date',L('Recently updated','Сначала свежие')],['title',L('Title','Название')]],'queue',render)
+  const filter=select([['all',L('All tasks','Все задачи')],['open',L('Open','Открытые')],['work',L('With threads','С тредами')],['wait',L('Waiting for me','Ждёт меня')]],'all',render)
+  const bar=el('div.tools',{},filter,order,button(L('Folders','Папки'),folders))
+  by('filter').after(bar)
+  const add=button(L('+ New','+ Создать'),()=>editor(),'main')
+  by('top').append(add)
+  by('views').prepend(el('button',{role:'tab','data-view':'list',onclick:view('list')},L('List','Список')))
+  const folded=new Set()
+  function list(m) {
+    let tasks=m.tasks.filter(t=>t.words.includes(state.words.toLowerCase()))
+    if(filter.value==='wait') tasks=tasks.filter(t=>t.open && m.columns.some(c=>c.role==='waiting'&&c.name===t.column))
+    if(filter.value==='open') tasks=tasks.filter(t=>t.open)
+    if(filter.value==='work') tasks=tasks.filter(t=>threadFor(t.url))
+    if(order.value==='date') tasks.sort((a,b)=>b.at-a.at)
+    if(order.value==='title') tasks.sort((a,b)=>a.title.localeCompare(b.title))
+    const groups=new Map()
+    for(const t of tasks) {
+      const key=folder(t.repo)
+      if(!groups.has(key)) groups.set(key,new Map())
+      const projects=groups.get(key)
+      if(!projects.has(t.repo)) projects.set(t.repo,[])
+      projects.get(t.repo).push({task:t,depth:0})
+    }
+    function section(key,title,children) {
+      const details=el('details.tree',{open:!folded.has(key)},el('summary',{},title),children)
+      details.ontoggle=()=>details.open?folded.delete(key):folded.add(key)
+      return details
+    }
+    return el('div.grouped',{},!tasks.length && el('div.empty',{},L('Nothing found','Ничего не найдено')),
+      [...groups].map(([name,repos])=>section('folder:'+name,name,
+        [...repos].map(([repo,tasks])=>section(repo,repo+' · '+tasks.length,rows(tasks,{column:true}))))))
+  }
+  async function ready() {
+    try {
+      preferences=await ask('preferences')
+      if(window.requestedIssue) go(window.requestedIssue)()
+      else if(current){
+        await threads()
+        const first=Object.entries(state.threads).find(([,v])=>v.items?.some(i=>i.id===current))
+        if(first && !state.url) go(state.m?.tasks.find(t=>t.url.toLowerCase()===first[0])?.url ?? first[0])()
+      }
+      render()
+    } catch(e){ trouble(e.message) }
+  }
+  function toolbar(m) {
+    bar.hidden=!m || state.view!=='list'
+    add.disabled=!m?.projects.length
+  }
+  return {actions,toolbar,list,ready}
+}

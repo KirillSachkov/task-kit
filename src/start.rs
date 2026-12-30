@@ -61,7 +61,7 @@ pub fn known(t: &Task) -> Result<()> {
     Ok(())
 }
 
-pub struct Ask<'a> { pub agent: Option<&'a str>, pub model: Option<&'a str>, pub effort: Option<&'a str>, pub worktree: bool, pub again: bool, pub stranger: bool }
+pub struct Ask<'a> { pub instructions: Option<&'a str>, pub agent: Option<&'a str>, pub model: Option<&'a str>, pub effort: Option<&'a str>, pub worktree: bool, pub again: bool, pub stranger: bool }
 /// Starts an agent in the folder of the project. Its thread, when the window has one.
 pub fn start(s: &Settings, l: &Local, t: &Task, public: bool, a: &Ask) -> Result<Option<String>> {
     if !t.open { bail!(l!("The task is closed", "Задача закрыта")) }
@@ -87,12 +87,19 @@ pub fn start(s: &Settings, l: &Local, t: &Task, public: bool, a: &Ask) -> Result
         c
     };
     let mut run = c.stdin(Stdio::piped()).spawn()?;
-    run.stdin.take().context("start")?.write_all(text(t, public).as_bytes())?;
+    let mut brief = text(t, public);
+    if let Some(extra) = a.instructions {
+        brief.push_str(&format!("\n\n{extra}"));
+    }
+    run.stdin.take().context("start")?.write_all(brief.as_bytes())?;
     let out = run.wait_with_output()?;
     let (said, why) = (String::from_utf8_lossy(&out.stdout).trim().to_owned(), String::from_utf8_lossy(&out.stderr).trim().to_owned());
     if !out.status.success() { bail!("{}", if why.is_empty() { said } else { why }) }
     let mut l = Local::read()?;
     if l.agent.as_ref() != Some(&agent) { l.agent = Some(agent.clone()); l.save()?; }
+    if own && said.starts_with("thr_") && said.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Ok(Some(said))
+    }
     // “Started: <id>  <agent> …”
     let thread = said.strip_prefix("Started:").and_then(|r| r.split_whitespace().next()).map(str::to_owned).filter(|_| !own);
     if let Some(id) = &thread { remember(&t.url, Run { thread: id.clone(), agent, at: system::now() })?; }

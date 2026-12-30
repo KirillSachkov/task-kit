@@ -58,7 +58,8 @@ impl Line {
 fn run(args: Vec<String>) -> Result<ExitCode> {
     // What a window asks may hold any words.
     if args.first().is_some_and(|a| a == "ask") {
-        let q: Value = serde_json::from_str(args.get(1).context("ask '<json>'")?)?;
+        let input = args.get(1).context("ask '<json>'")?;
+        let q: Value = if input == "-" { serde_json::from_reader(std::io::stdin().take(2_000_000))? } else { serde_json::from_str(input)? };
         say(ask::answer(&q).unwrap_or_else(|e| json!({ "error": format!("{e:#}") })).to_string());
         return Ok(ExitCode::SUCCESS)
     }
@@ -115,7 +116,7 @@ fn run(args: Vec<String>) -> Result<ExitCode> {
         "start" => {
             let (repo, n) = task(&s)?;
             let mut k = tasks::known(&s)?;
-            let (t, thread) = ask::begin(&mut k, &repo, n, &start::Ask { agent: o.get("--agent"), model: o.get("--model"), effort: o.get("--effort"), worktree: o.on("--worktree"), again: o.on("--again"), stranger: o.on("--stranger") })?;
+            let (t, thread) = ask::begin(&mut k, &repo, n, &start::Ask { instructions: None, agent: o.get("--agent"), model: o.get("--model"), effort: o.get("--effort"), worktree: o.on("--worktree"), again: o.on("--again"), stranger: o.on("--stranger") })?;
             let title = &t.title;
             say(match thread { Some(id) => l!("The agent does “{title}”, thread {id}", "Агент делает «{title}», тред {id}"), None => l!("The agent does “{title}”", "Агент делает «{title}»") });
         }

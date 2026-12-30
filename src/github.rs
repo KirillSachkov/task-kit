@@ -108,9 +108,15 @@ pub fn issues(repos: &[&str], closed: bool) -> Vec<Result<Repo>> {
 
 /// One issue whole: its text, the last comments, what is under it.
 pub fn issue(repo: &str, number: u64, board: Option<&str>) -> Result<Value> {
+    detailed_issue(repo,number,board,false)
+}
+pub fn detailed_issue(repo: &str, number: u64, board: Option<&str>, detail: bool) -> Result<Value> {
+    let extra = if detail { "blockedBy(first:100){totalCount nodes{url title state}} blocking(first:100){nodes{url title state}} closedByPullRequestsReferences(first:20,includeClosedPrs:true){nodes{url title state commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}" } else { "" };
+    let fields = if detail { r#"priority:fieldValueByName(name:"Priority"){... on ProjectV2ItemFieldSingleSelectValue{name}} due:fieldValueByName(name:"Due date"){... on ProjectV2ItemFieldDateValue{date}} target:fieldValueByName(name:"Target date"){... on ProjectV2ItemFieldDateValue{date}}"# } else { "" };
     let (owner, name) = two(repo)?;
-    let q = format!("query Issue($owner:String!,$name:String!,$number:Int!,$board:ID!,$with:Boolean!){{board:node(id:$board)@include(if:$with){{... on ProjectV2{{{BOARD}}}}} repository(owner:$owner,name:$name){{visibility issue(number:$number){{{ISSUE} body stateReason subIssues(first:100){{nodes{{{ISSUE}}}}} said:comments(last:30){{totalCount nodes{{author{{login}} authorAssociation createdAt body url}}}} projectItems(first:20){{nodes{{id isArchived project{{id}} {COLUMN}}}}}}}}}}}");
+    let q = format!("query Issue($owner:String!,$name:String!,$number:Int!,$board:ID!,$with:Boolean!){{board:node(id:$board)@include(if:$with){{... on ProjectV2{{{BOARD}}}}} repository(owner:$owner,name:$name){{visibility issue(number:$number){{{ISSUE} body stateReason {extra} subIssues(first:100){{nodes{{{ISSUE}}}}} said:comments(last:30){{totalCount nodes{{author{{login}} authorAssociation createdAt body url}}}} projectItems(first:20){{nodes{{id isArchived project{{id}} {COLUMN} {fields}}}}}}}}}}}");
     let (v, errors) = ask("Issue", &q, json!({ "owner": owner, "name": name, "number": number, "board": board.unwrap_or(""), "with": board.is_some() }))?;
+    if detail && let Some(e) = errors.first() { bail!("GitHub: {}", e["message"]) }
     let mut i = v["repository"]["issue"].clone();
     if i.is_null() { bail!("GitHub: {}", errors.first().and_then(|e| e["message"].as_str()).unwrap_or(repo)) }
     i["public"] = (v["repository"]["visibility"] == "PUBLIC").into();
@@ -180,6 +186,19 @@ pub fn close(issue: &str, dropped: bool) -> Result<()> { change("Close", "mutati
 pub fn reopen(issue: &str) -> Result<()> { change("Reopen", "mutation Reopen($issue:ID!){reopenIssue(input:{issueId:$issue}){clientMutationId}}", json!({ "issue": issue })).map(drop) }
 /// For good: GitHub keeps nothing of it, and only who runs the repository may do it.
 pub fn delete(issue: &str) -> Result<()> { change("Delete", "mutation Delete($issue:ID!){deleteIssue(input:{issueId:$issue}){clientMutationId}}", json!({ "issue": issue })).map(drop) }
+pub fn relation(issue: &str, other: &str, child: bool, remove: bool) -> Result<()> {
+    let (op, field) = match (child,remove) {
+        (true,false) => ("addSubIssue","subIssueId"),
+        (true,true) => ("removeSubIssue","subIssueId"),
+        (false,false) => ("addBlockedBy","blockingIssueId"),
+        (false,true) => ("removeBlockedBy","blockingIssueId"),
+    };
+    let q = format!("mutation {op}($issue:ID!,$other:ID!){{{op}(input:{{issueId:$issue,{field}:$other}}){{clientMutationId}}}}");
+    change(op,&q,json!({"issue":issue,"other":other})).map(drop)
+}
+pub fn edit(issue: &str, title: &str, body: &str) -> Result<()> {
+    change("Edit", "mutation Edit($issue:ID!,$title:String!,$body:String!){updateIssue(input:{id:$issue,title:$title,body:$body}){clientMutationId}}", json!({"issue":issue,"title":title,"body":body})).map(drop)
+}
 pub fn comment(issue: &str, body: &str) -> Result<()> { change("Comment", "mutation Comment($issue:ID!,$body:String!){addComment(input:{subjectId:$issue,body:$body}){clientMutationId}}", json!({ "issue": issue, "body": body })).map(drop) }
 pub fn transfer(issue: &str, repo: &str) -> Result<Value> {
     Ok(change("Transfer", &format!("mutation Transfer($issue:ID!,$repo:ID!){{transferIssue(input:{{issueId:$issue,repositoryId:$repo,createLabelsIfMissing:false}}){{issue{{{ISSUE}}}}}}}"), json!({ "issue": issue, "repo": repo }))?["transferIssue"]["issue"].clone())

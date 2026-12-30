@@ -16,7 +16,7 @@ fn issue(v: &Value, all: &[Value]) -> Value {
         "repository": { "nameWithOwner": v["repo"] },
     })
 }
-fn card(v: &Value) -> Value { json!({ "id": format!("card-{}", v["id"].as_str().unwrap()), "isArchived": false, "project": { "id": "board" }, "fieldValueByName": if v["column"].is_null() { Value::Null } else { json!({ "name": v["column"], "updatedAt": v["since"] }) } }) }
+fn card(v: &Value) -> Value { json!({ "id": format!("card-{}", v["id"].as_str().unwrap()), "isArchived": false, "project": { "id": "board" }, "priority":{"name":v["priority"]}, "due":{"date":v["due"]}, "fieldValueByName": if v["column"].is_null() { Value::Null } else { json!({ "name": v["column"], "updatedAt": v["since"] }) } }) }
 /// A repository by its name in any case, or by the one it had before.
 fn repo<'a>(s: &'a Value, name: &str) -> Option<&'a Value> { s["repos"].as_array().unwrap().iter().find(|r| [&r["name"], &r["was"]].iter().any(|n| n.as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))) }
 fn done(v: Value) { println!("{}", json!({ "data": v })) }
@@ -73,6 +73,11 @@ fn main() {
             let there = crate::repo(&s, &repo);
             let Some(x) = all.iter().find(|x| there.is_some_and(|r| x["repo"] == r["name"]) && x["number"] == v["number"]) else { fail("Could not resolve to an Issue") };
             let mut i = issue(x, &all);
+            let blockers = |x: &Value, y: &Value| x["blockers"].as_array().is_some_and(|a| a.contains(&y["id"]));
+            let before: Vec<_> = all.iter().filter(|y| blockers(x,y)).collect();
+            i["closedByPullRequestsReferences"] = json!({"nodes":x["prs"]});
+            i["blockedBy"] = json!({"nodes":before,"totalCount":before.len()});
+            i["blocking"] = json!({"nodes":all.iter().filter(|y| blockers(y,x)).collect::<Vec<_>>()});
             i["body"] = x["body"].clone();
             i["subIssues"] = json!({ "nodes": all.iter().filter(|k| k["parent"] == x["url"]).map(|k| issue(k, &all)).collect::<Vec<_>>() });
             let said: Vec<Value> = x["comments"].as_array().into_iter().flatten().map(|c| json!({ "author": { "login": c[0] }, "authorAssociation": if c[0] == "ann" { "OWNER" } else { "NONE" }, "createdAt": c[1], "body": c[2], "url": x["url"] })).collect();
@@ -111,6 +116,23 @@ fn main() {
         "First" => { let i = all.iter().position(|x| card(x)["id"] == v["card"]).unwrap(); let l = s["issues"].as_array_mut().unwrap(); let x = l.remove(i); l.insert(0, x); done(json!({ "ok": true })); }
         "Close" | "Reopen" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["state"] = if name == "Close" { "CLOSED" } else { "OPEN" }.into(); s["issues"][i]["why"] = v["why"].clone(); done(json!({ "ok": true })); }
         "Delete" => { let i = by(&v["issue"]).unwrap(); let url = all[i]["url"].clone(); let l = s["issues"].as_array_mut().unwrap(); l.remove(i); for x in l.iter_mut().filter(|x| x["parent"] == url) { x["parent"] = Value::Null; } done(json!({ "ok": true })); }
+        "addSubIssue" | "removeSubIssue" => {
+            let i = by(&v["other"]).unwrap();
+            s["issues"][i]["parent"] = if name=="addSubIssue" { all[by(&v["issue"]).unwrap()]["url"].clone() } else { Value::Null };
+            done(json!({"ok":true}));
+        }
+        "addBlockedBy" | "removeBlockedBy" => {
+            let x = &mut s["issues"][by(&v["issue"]).unwrap()];
+            let mut list = x["blockers"].as_array().cloned().unwrap_or_default();
+            if name=="addBlockedBy" { list.push(v["other"].clone()); } else { list.retain(|i| i!=&v["other"]); }
+            x["blockers"] = list.into();
+            done(json!({"ok":true}));
+        }
+        "Edit" => {
+            let i = by(&v["issue"]).unwrap();
+            for key in ["title","body"] { s["issues"][i][key] = v[key].clone(); }
+            done(json!({"ok":true}));
+        }
         "Comment" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["comments"].as_array_mut().unwrap().push(json!(["ann", now, v["body"]])); done(json!({ "ok": true })); }
         "Labels" => {
             let Some(r) = crate::repo(&s, &format!("{}/{}", v["owner"].as_str().unwrap(), v["name"].as_str().unwrap())) else { fail("Could not resolve to a Repository") };

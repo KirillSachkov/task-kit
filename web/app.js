@@ -146,7 +146,7 @@ const byHand = t => ({ oncontextmenu: e => {
 const threadFor = url => threadAt(state.threads, url);
 const live = thread => {
   const s = doing(thread);
-  return s && el(`span.${s}`, {}, s === 'works' ? el('span.turn', {}, draw('turn')) : dot('currentColor'), { works: L('works', 'работает'), asks: L('asks you', 'спрашивает'), broke: L('broke off', 'прервался'), rests: L('has finished', 'закончил') }[s]);
+  return s && el(`span.${s}`, {}, s === 'works' ? el('span.turn', {}, draw('turn')) : dot('currentColor'), { works: L('works', 'работает'), asks: L('asks you', 'спрашивает'), broke: L('broke off', 'прервался'), rests: window.currentThread !== undefined ? L('idle', 'неактивен') : L('has finished', 'закончил') }[s]);
 };
 const bar = t => t.total > 0 && el('span', {}, el('span.bar', {}, el('b', { style: `width:${(100 * t.done) / t.total}%` })), `${t.done}/${t.total}`);
 const labels = (t, most) => [...t.labels.slice(0, most).map(([name, color]) => el('span', {}, dot(/^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'var(--dim)'), name)), t.labels.length > most && el('span', {}, `+${t.labels.length - most}`)];
@@ -217,6 +217,7 @@ function start() {
 const pill = (label, on, press, more = [], extra = {}) => el('button.pill', { type: 'button', 'aria-pressed': on, onclick: press, ...extra }, more, label);
 function render() {
   const { m } = state;
+  extras?.toolbar(m);
   const title = m?.board.title ?? L('Tasks', 'Задачи');
   $('title').textContent = title;
   document.title = title;
@@ -230,7 +231,7 @@ function render() {
     state.only = state.only === name ? null : name;
     render();
   };
-  $('filter').replaceChildren(...(!m || state.words ? [] : state.view === 'board' ? (known.length > 1 ? known.map(p => pill([p.name, el('i', {}, String(p.n))], state.only === p.name, only(p.name))) : []) : m.projects.map(p => pill(p.name, state.repo === p.repo, () => {
+  $('filter').replaceChildren(...(!m || state.words || state.view==='list' ? [] : state.view === 'board' ? (known.length > 1 ? known.map(p => pill([p.name, el('i', {}, String(p.n))], state.only === p.name, only(p.name))) : []) : m.projects.map(p => pill(p.name, state.repo === p.repo, () => {
     state.repo = p.repo;
     $('view').scrollTop = 0;
     render();
@@ -247,7 +248,7 @@ function render() {
   // What is drawn anew keeps its place.
   const places = [...$('view').querySelectorAll('.cards')].map(c => c.scrollTop);
   const focus = document.activeElement?.dataset?.url;
-  $('view').replaceChildren(!m ? start() : state.words ? found(m) : state.view === 'board' ? board(m) : project(m), ...(m?.failed ?? []).map(([repo, why]) => el('div.empty.bad', {}, L(`${repo} did not answer: ${why}`, `${repo} не отвечает: ${why}`))));
+  $('view').replaceChildren(!m ? start() : extras && state.view==='list' ? extras.list(m) : state.words ? found(m) : state.view === 'board' ? board(m) : project(m), ...(m?.failed ?? []).map(([repo, why]) => el('div.empty.bad', {}, L(`${repo} did not answer: ${why}`, `${repo} не отвечает: ${why}`))));
   $('view').querySelectorAll('.cards').forEach((c, i) => (c.scrollTop = places[i] ?? 0));
   if (focus) $('view').querySelector(`[data-url="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   task();
@@ -273,7 +274,7 @@ async function give(url, data) {
 }
 async function load(url) {
   try {
-    const whole = await ask('task', { url, html: true });
+    const whole = await ask(extras ? 'detail' : 'task', { url, html: true });
     state.kept.set(url, whole);
     if (state.url === url) state.whole = whole;
   } catch (e) {
@@ -307,8 +308,8 @@ function task() {
     const thread = threadFor(url);
     if (t.parent) out.push(el('button.up', { onclick: go(t.parent) }, L('Part of ', 'Часть задачи '), `«${m.at.get(t.parent)?.title ?? `#${t.parent.split('/').at(-1)}`}»`));
     out.push(el('h2', {}, t.title), el('div.facts', {}, el('span', {}, `${t.author}, ${when(Date.parse(t.created))}${L(' ago', ' назад')}`), el('button.column-of', { title: L('Change the status', 'Сменить статус'), onclick: e => under(t, e) }, signOf(t), t.open ? t.column ?? L('open', 'открыта') : L('closed', 'закрыта'), draw('down')), t.status && el('span', { title: L('The status of the issue itself: the project keeps it', 'Статус самого Issue: его ведёт проект') }, t.status), t.stranger && el('span.stranger', {}, L('a stranger', 'посторонний')), labels(t, 9)));
-    if (thread) out.push(el('div.box.thread', {}, el('span.facts', { style: 'margin:0' }, live(thread)), el('span.gap', {}, document.documentElement.dataset.bb ? L('The thread is open in BB', 'Тред открыт в BB') : L('The thread is open in Herdr', 'Тред открыт в Herdr'))));
-    const agent = t.open && !thread && m.start && m.agents.length > 0;
+    if (thread && !extras) out.push(el('div.box.thread', {}, el('span.facts', { style: 'margin:0' }, live(thread)), el('span.gap', {}, document.documentElement.dataset.bb ? L('The thread is open in BB', 'Тред открыт в BB') : L('The thread is open in Herdr', 'Тред открыт в Herdr'))));
+    const agent = !extras && t.open && !thread && m.start && m.agents.length > 0;
     out.push(el('div.acts', {}, agent && button(state.start ? 'plain' : 'main', 'start', L('Give to an agent', 'Отдать агенту'), () => {
       state.start = !state.start;
       task();
@@ -325,6 +326,7 @@ function task() {
       }))), m.start === 'herdr' && tick('tree', L('In a git worktree of its own', 'В отдельном worktree')), t.stranger && tick('sure', L(`${t.author} has no say in this repository. I have read the text and give it to the agent.`, `${t.author} – посторонний в этом репозитории. Текст прочитан, можно отдать агенту.`)),
         el('div.acts', {}, button('main', 'go', L('Start', 'Начать'), () => give(url, { agent: chosen, worktree: state.tree, stranger: state.sure })))));
     }
+    if (extras) out.push(...extras.actions(t, whole, thread))
     if (whole) {
       // The program has made this HTML itself: tags of the text are letters in it.
       const text = html => {
@@ -440,6 +442,7 @@ $('search').oninput = e => {
 };
 addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName);
+  if (document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape' && $('menu').matches(':popover-open')) return;
   if (e.key === 'Escape') {
     if (document.activeElement === $('search') && $('search').value) {
@@ -461,7 +464,9 @@ setInterval(() => {
 }, 1000);
 setInterval(() => document.hidden || threads(), 5000);
 document.addEventListener('visibilitychange', () => document.hidden || look().then(() => sync(60000)));
+const extras = window.taskKitPanel?.({state, L, el, ask, view, go, render, rows, live, say, trouble, load, threads, take, sync, threadFor});
 await look();
 route();
+extras?.ready();
 threads();
 sync(60000);

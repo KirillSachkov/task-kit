@@ -1,5 +1,7 @@
 // Executed in an opaque sandbox. No access to BB's origin, cookies or storage.
-export function connectFrame(key) {
+export function connectFrame(key,threadId,requested) {
+  window.requestedIssue = requested
+  window.currentThread = threadId
   const {port1,port2} = new MessageChannel()
   const pending = new Map()
   let sequence = 0

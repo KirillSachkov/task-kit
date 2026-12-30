@@ -557,3 +557,71 @@ fn a_foreign_skill_stays() {
     assert!(p.no(&["skill", "off"]).contains("stays"));
     assert_eq!(fs::read_to_string(p.at(".claude/skills/work-tasks/SKILL.md")).unwrap(), "mine");
 }
+
+#[test]
+fn panel_edit_requires_current_text_and_public_consent() {
+    let p = Place::ready();
+    let u = url("site", 3);
+    let whole = p.ask(json!({"ask":"detail","url":u}));
+    let mut edit = json!({"ask":"edit","url":u,"title":"Tea","body":"![cup](https://site.example/cup.png)","previous":whole["raw"],"was":whole["task"]["title"]});
+    assert!(p.ask(edit.clone())["error"].is_string());
+    edit["public"] = true.into();
+    assert_eq!(p.ask(edit.clone())["url"],u);
+    assert!(p.ask(edit)["error"].is_string());
+    assert_eq!(p.ask(json!({"ask":"detail","url":u}))["raw"],"![cup](https://site.example/cup.png)");
+    assert_eq!(p.seen(&u)["title"],"Tea");
+}
+
+#[test]
+fn panel_relations_and_posting() {
+    let p = Place::ready();
+    let u = url("shop", 16);
+    let other = url("shop", 18);
+    let detail = |url: &str| p.ask(json!({"ask":"detail","url":url}));
+    let relation = |kind: &str, remove: bool| p.ask(json!({"ask":"relation","kind":kind,"remove":remove,"url":u,"other":other}));
+    assert_eq!(relation("blocker",false)["url"],u);
+    assert_eq!(detail(&u)["blockedBy"][0]["url"],other);
+    assert_eq!(detail(&other)["blocking"][0]["url"],u);
+    relation("blocker",true);
+    assert_eq!(detail(&u)["blockedBy"],json!([]));
+    relation("child",false);
+    assert_eq!(detail(&u)["under"][0]["url"],other);
+    relation("child",true);
+    assert_eq!(detail(&u)["under"],json!([]));
+    let created = p.ask(json!({"ask":"create","project":"shop","title":"Cup","body":"","idea":true}));
+    let task = created["url"].as_str().unwrap();
+    assert_eq!(detail(task)["task"]["column"],"Ideas");
+    p.ask(json!({"ask":"comment","url":task,"body":"Note"}));
+    assert_eq!(detail(task)["comments"][0]["text"],"Note");
+    assert!(p.ask(json!({"ask":"transfer","url":task,"project":"site"}))["error"].is_string());
+}
+
+#[cfg(unix)]
+#[test]
+fn panel_dispatch_passes_private_instructions_and_returns_thread() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Place::ready();
+    let launch = p.at("dispatch");
+    fs::write(&launch, "#!/bin/sh\ncat > ../brief\necho thr_one\n").unwrap();
+    fs::set_permissions(&launch,fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(p.at("config/config.json"),json!({"start":[launch,"{agent}"]}).to_string()).unwrap();
+    let q = json!({"ask":"start","agent":"codex","url":url("home",7),"instructions":"Include the report"});
+    assert_eq!(p.ask(q)["thread"],"thr_one");
+    assert!(fs::read_to_string(p.at("brief")).unwrap().contains("Include the report"));
+    assert_eq!(p.there("home",7)["comments"],json!([]));
+}
+
+#[test]
+fn panel_exposes_only_its_board_fields_and_pull_request_checks() {
+    let p=Place::ready();
+    p.github(|g| {
+        let i=g["issues"].as_array_mut().unwrap().iter_mut().find(|i|i["url"]==url("shop",12)).unwrap();
+        i["due"]="2026-12-31".into();
+        i["priority"]="High".into();
+        i["prs"]=json!([{"url":"https://github.com/ann/shop/pull/42","title":"Fix","state":"OPEN","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]);
+    });
+    let d=p.ask(json!({"ask":"detail","url":url("shop",12)}));
+    assert_eq!(d["due"],"2026-12-31");
+    assert_eq!(d["priority"],"High");
+    assert_eq!(d["changes"][0]["checks"],"SUCCESS");
+}

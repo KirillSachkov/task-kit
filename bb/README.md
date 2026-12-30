@@ -20,3 +20,34 @@ bb plugin install "$PWD"
 
 Keep this directory. To roll back, run `bb plugin disable task-kit` or install
 the previous built directory with the same install command from there.
+
+## Working in the panel
+
+Build and use the CLI and the panel from the same revision. BB calls
+`ask -` with JSON on stdin. The previous binary cannot read these requests.
+The project checkout and the personal board are separate from plugin storage.
+
+- Switch between board, project and list. Folders and sorting in the list do
+  not reorder GitHub. Click New to record an idea or a task.
+- Edit, comment, transfer and link existing issues under Relationships.
+  Check the destination. A public repository needs explicit permission.
+  A comment goes to GitHub only. The card shows the last 30 comments, up to
+  100 subtasks and dependencies per direction and 20 closing pull requests
+  with the latest commit check rollup. Priority and Due date or Target date
+  are read from the matching GitHub Projects card when present.
+- Delegate with a saved provider and private instructions. The configured
+  launcher decides model, permissions and workspace. It can return its BB
+  thread id on stdout. Open blockers prevent a new launch.
+- A title marker seeds a durable link. Open Tasks in a thread to attach it,
+  or enter its id on a card. Detaching preserves the chat. Reply sends only
+  to that thread and may resume it. For an approval, open the original form.
+  Idle does not mean accepted. Check uncertain delivery before retrying.
+- Pick an issue via @ or # for a reference with current open/closed state.
+  The assignment text stays in the source project. A response containing
+  `::task-kit{issue="ann/shop#7"}` on its own line opens a live card on click.
+- File copies (up to 2 MiB each), thread links, folders and profiles stay on
+  the personal BB server. Files are not automatically sent to a thread or
+  published. The panel follows transfers performed here. External transfers
+  may require manual relinking. Use only on a personal trusted server.
+
+Run `npm test`, `npm run build` and `bb plugin doctor .` inside this folder.

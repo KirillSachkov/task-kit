@@ -6,6 +6,8 @@ What changes for the people who use task-kit. The versions are [SemVer](https://
 
 ## [Unreleased]
 
+- Manage GitHub issues, dependencies and linked threads in BB. Reply privately, attach files and reuse launch profiles.
+
 - Open the task board in the BB sidebar with the [local plugin](bb/README.md).
 
 ## [0.2.1] - 2026-12-27
