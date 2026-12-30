@@ -11,9 +11,9 @@ Open the task board in the BB sidebar with the [local plugin](bb/README.md).
 ## Why
 
 - **One board for all projects.** A task lives in the Issues of its project, its card on a board of GitHub Projects. What waits for you comes first.
-- **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. You can move, close and delete a task by hand too; there are no forms to fill in.
+- **Agents do the paperwork.** They record, move and close tasks with the skill `work-tasks`. You can move, close and delete a task by hand too. The BB panel also offers optional forms for creating, editing and commenting.
 - **From a task to a working agent.** In [Herdr](https://github.com/KirillSachkov/herdr-kit) you choose the agent, its model and effort in the same menu as in the chat, and a thread opens in the folder of the project with the task in it.
-- **The state is a label in the project.** `idea`, `todo`, `in-progress`, `waiting`: an agent with nothing but `gh` sees it and changes it, and the card on the board follows. Drag the card on GitHub, and the label follows. Everything else of a project – other labels, subtasks, its own boards – is never changed.
+- **The state is a label in the project.** `idea`, `todo`, `in-progress`, `waiting`: an agent with nothing but `gh` sees it and changes it, and the card on the board follows. Drag the card on GitHub, and the label follows. Changing state leaves other labels and boards alone. In BB you can explicitly link subtasks and dependencies.
 - **The rules lie in the project.** The skill only finds the project and works by what is written there: the same rules in all of them, or an order of its own in one. `task-kit rules put` copies the common text into the projects, `task-kit check` names a copy that has gone apart.
 - **Nothing between you and GitHub.** One small program in Rust. It asks GitHub through `gh`, so it holds no keys; there is no server, account or telemetry of ours.
 

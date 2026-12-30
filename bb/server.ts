@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { defineRpcContract, type BbPluginApi } from '@get-bb/plugin-sdk'
 import { z } from 'zod'
-import { createBridge, question, linkThreads, reply, prefs } from './bridge.mjs'
+import { createBridge, question, linkThreads, reply, prefs, launchLock } from './bridge.mjs'
 
 export const rpcContract = defineRpcContract({
   request: {input:question, output:z.record(z.string(),z.unknown())},
@@ -16,6 +16,8 @@ export default function plugin(bb:BbPluginApi) {
   const run = createBridge(homedir())
   const kv = bb.storage.kv
   const db = bb.storage.database()
+  const launches = launchLock(db)
+  db.exec('CREATE TABLE IF NOT EXISTS receipts (url TEXT, id TEXT, queue TEXT, PRIMARY KEY(url,id))')
   db.exec('CREATE TABLE IF NOT EXISTS bindings (id TEXT, url TEXT, role TEXT, PRIMARY KEY (id,url))')
   db.exec('CREATE TABLE IF NOT EXISTS artifacts (file INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, name TEXT, bytes BLOB)')
   const bind = db.prepare('INSERT OR REPLACE INTO bindings VALUES (?,?,?)')
@@ -82,7 +84,7 @@ export default function plugin(bb:BbPluginApi) {
     async request(data,context) {
       if (context.experimental_caller.kind !== 'client') throw new Error('BB client only')
       const key = 'url' in data ? data.url.toLowerCase() : ''
-      const guard = data.ask==='start' || data.ask==='transfer' ? key : data.ask==='reply' ? data.id : ''
+      const guard = ['start','clearLaunch','transfer','link','delete','upload'].includes(data.ask) ? key : data.ask==='reply' ? data.id : ''
       if (guard && busy.has(guard)) return {error:L('Already in progress','Уже выполняется')}
       if (guard) busy.add(guard)
       try {
@@ -104,20 +106,38 @@ export default function plugin(bb:BbPluginApi) {
         if (data.ask==='download') {
           const item=db.prepare('SELECT bytes FROM artifacts WHERE url=? AND file=?').get(key,data.file) as {bytes:Buffer}|undefined
           if (!item) throw new Error(L('File missing','Файла нет'))
-          return {bytes:item.bytes.toString('base64')}
+          return {bytes:Buffer.from(item.bytes).toString('base64')}
         }
+        if (data.ask==='clearLaunch') {
+          launches.clear(key)
+          return {ok:true}
+        }
+        if (data.ask==='delete' && db.prepare('SELECT file FROM artifacts WHERE url=? LIMIT 1').get(key))
+          throw new Error(L('Remove the local files first','Сначала удали локальные вложения из карточки'))
         if (data.ask==='link') {
           const row = await bb.sdk.threads.get({threadId:data.id})
           if (row.id!==data.id || row.archivedAt!=null) throw new Error(L('Unavailable thread','Тред недоступен'))
           bind.run(data.id,key,data.remove?'off':'manual')
+          launches.clear(key)
           until=0
           return {ok:true}
+        }
+        if (data.ask==='receipt') {
+          const last=db.prepare('SELECT queue FROM receipts WHERE url=? AND id=?').get(key,data.id) as {queue:string|null}|undefined
+          if (!last) return {state:'none'}
+          if (!last.queue) return {state:'sent'}
+          const queue=await bb.sdk.threads.queuedMessages.list({threadId:data.id})
+          const message=queue.find(m=>m.id===last.queue)
+          // Absence can also mean cancellation. Don't claim delivery.
+          return {state:message?.state??'check'}
         }
         if (data.ask==='reply') {
           if (used.has(data.token)) throw new Error(L('Check the thread before retrying','Проверь тред перед повтором'))
           used.add(data.token)
           if (used.size>500) used.delete(used.values().next().value!)
-          return await reply(data,await threads(true),(input:Parameters<typeof bb.sdk.threads.send>[0])=>bb.sdk.threads.send(input))
+          const receipt=await reply(data,await threads(true),(input:Parameters<typeof bb.sdk.threads.send>[0])=>bb.sdk.threads.send(input))
+          db.prepare('INSERT OR REPLACE INTO receipts VALUES (?,?,?)').run(key,data.id,receipt.queueId)
+          return receipt
         }
         if (data.ask==='start') {
           if ((await threads(true))[key]) throw new Error(L('A thread already exists','Тред уже есть'))
@@ -126,17 +146,22 @@ export default function plugin(bb:BbPluginApi) {
           if (!Array.isArray(detail.blockedBy) || detail.count>detail.blockedBy.length ||
               detail.blockedBy.some((t:Entry & {state:string})=>t.state!=='CLOSED'))
             throw new Error(L('Check open blockers','Проверь незакрытые зависимости'))
+          if (!launches.begin(key)) throw new Error(L('Check the previous launch','Проверь предыдущий запуск'))
         }
         const result = await run(data)
         if (data.ask==='start' && result.thread) bind.run(result.thread,key,'home')
+        if (data.ask==='detail' && !result.error) result.pendingLaunch=launches.pending(key)
         if (data.ask==='detail' && !result.error)
           result.files=db.prepare('SELECT file,name,length(bytes) AS size FROM artifacts WHERE url=?').all(key)
         if (data.ask==='transfer' && result.url) {
           db.prepare('UPDATE OR REPLACE bindings SET url=? WHERE url=?').run(result.url.toLowerCase(),key)
           db.prepare('UPDATE artifacts SET url=? WHERE url=?').run(result.url.toLowerCase(),key)
+          db.prepare('UPDATE OR REPLACE receipts SET url=? WHERE url=?').run(result.url.toLowerCase(),key)
+          db.prepare('UPDATE OR REPLACE launches SET url=? WHERE url=?').run(result.url.toLowerCase(),key)
         }
         if (data.ask==='delete' && !result.error) {
-          db.prepare('DELETE FROM artifacts WHERE url=?').run(key)
+          launches.clear(key)
+          db.prepare('DELETE FROM receipts WHERE url=?').run(key)
           db.prepare("UPDATE bindings SET role='off' WHERE url=?").run(key)
         }
         if (guard) until=0

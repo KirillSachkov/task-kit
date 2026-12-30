@@ -5,20 +5,20 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createBridge, threadStates } from './bridge.mjs'
+import { createBridge, linkThreads } from './bridge.mjs'
 
-test('only task keys and states cross the frame boundary', () => {
-  const states = threadStates([
+test('links expose ids and roles but never titles or unrelated threads', () => {
+  const states = linkThreads([
     {title:'[JOB:Ann/Shop#7] private',status:'active'},
     {title:'[home:ann/shop#7]',status:'idle'},
     {title:'[Home:Ann/Site#8]',hasPendingInteraction:true,status:'active'},
     {title:'[job:ann/site#9]',isArchived:true},
     {title:'[job:ann/site#10]',archivedAt:123},
     {title:'unrelated',status:'active'},
-  ])
+  ].map((r,i)=>({...r,id:String(i)})),{})
   assert.deepEqual(states,{
-    'https://github.com/ann/shop/issues/7':{state:'working'},
-    'https://github.com/ann/site/issues/8':{state:'asks the user'},
+    'https://github.com/ann/shop/issues/7':{state:'working',items:[{id:'0',role:'job',state:'working'},{id:'1',role:'home',state:'idle'}]},
+    'https://github.com/ann/site/issues/8':{state:'asks the user',items:[{id:'2',role:'home',state:'asks the user'}]},
   })
 })
 
@@ -48,7 +48,7 @@ fi`,{mode:0o700})
 })
 
 test('a stopping thread keeps working until idle', () => {
-  const state = status => threadStates([{title:'[job:ann/shop#7]',status}])['https://github.com/ann/shop/issues/7'].state
+  const state = status => linkThreads([{id:'thr_a',title:'[job:ann/shop#7]',status}],{})['https://github.com/ann/shop/issues/7'].state
   assert.equal(state('stopping'),'working')
   assert.equal(state('idle'),'idle')
 })
@@ -91,10 +91,10 @@ test('private replies require a linked thread and are never retried as comments'
   const {reply} = await import('./bridge.mjs')
   const url = 'https://github.com/ann/shop/issues/7'
   const delivered = []
-  const send = async input => { delivered.push(input); return {delivery:'queued'} }
+  const send = async input => { delivered.push(input); return {delivery:'queued',queuedMessage:{id:'q7'}} }
   const q = {url,id:'thr_a',body:'Check again'}
   await assert.rejects(async()=>reply(q,{},send))
-  await reply(q,{[url]:{items:[{id:q.id}]}},send)
+  assert.equal((await reply(q,{[url]:{items:[{id:q.id}]}},send)).queueId,'q7')
   assert.deepEqual(delivered,[{threadId:'thr_a',mode:'auto',input:[{type:'text',text:'Check again',mentions:[]}]}])
 })
 
@@ -105,4 +105,19 @@ test('private artifacts use bounded binary input and cannot be sent as GitHub fi
   assert.ok(question.safeParse(upload).success)
   for(const q of [{...upload,bytes:'bad!'},{...upload,name:'../report'},{...upload,ask:'comment',body:'secret'}])
     assert.equal(question.safeParse(q).success,false)
+})
+
+test('uncertain launch stays locked after the panel reconnects until explicitly cleared',async()=>{
+  const {launchLock}=await import('./bridge.mjs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const db=new DatabaseSync(':memory:')
+  const url='https://github.com/ann/shop/issues/7'
+  const first=launchLock(db)
+  assert.ok(first.begin(url))
+  const next=launchLock(db)
+  assert.equal(next.begin(url),false)
+  assert.ok(next.pending(url))
+  next.clear(url)
+  assert.ok(first.begin(url))
+  db.close()
 })

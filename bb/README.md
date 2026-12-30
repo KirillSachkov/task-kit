@@ -30,6 +30,7 @@ The project checkout and the personal board are separate from plugin storage.
 - Switch between board, project and list. Folders and sorting in the list do
   not reorder GitHub. Click New to record an idea or a task.
 - Edit, comment, transfer and link existing issues under Relationships.
+  Take an issue off the personal board before linking it as a subtask.
   Check the destination. A public repository needs explicit permission.
   A comment goes to GitHub only. The card shows the last 30 comments, up to
   100 subtasks and dependencies per direction and 20 closing pull requests
@@ -38,10 +39,13 @@ The project checkout and the personal board are separate from plugin storage.
 - Delegate with a saved provider and private instructions. The configured
   launcher decides model, permissions and workspace. It can return its BB
   thread id on stdout. Open blockers prevent a new launch.
+  If a launch returns no thread, check BB. Attach the thread manually or
+  unlock the launch only after verifying that no work started.
 - A title marker seeds a durable link. Open Tasks in a thread to attach it,
   or enter its id on a card. Detaching preserves the chat. Reply sends only
   to that thread and may resume it. For an approval, open the original form.
-  Idle does not mean accepted. Check uncertain delivery before retrying.
+  Idle does not mean accepted. Delivery checks the last reply in the BB queue.
+  If the entry disappeared, check the thread before retrying.
 - Pick an issue via @ or # for a reference with current open/closed state.
   The assignment text stays in the source project. A response containing
   `::task-kit{issue="ann/shop#7"}` on its own line opens a live card on click.

@@ -180,3 +180,21 @@ export function changed(look, pending) {
   tasks.sort((a, b) => Boolean(b.first) - Boolean(a.first));
   return { ...look, tasks: tasks.map(t => (above.has(t.url) ? { ...t, done: t.done + above.get(t.url)[0], total: t.total + above.get(t.url)[1] } : t)) };
 }
+
+// A public reply from someone outside the project cannot speak for its owner.
+export const decision = comments => comments.findLast(c => c.stranger === false);
+
+export function taskList(m, words, filter, order, threads) {
+  const all = wordsOf(words);
+  const waiting = m.columns.find(c => c.role === 'waiting');
+  const list = m.tasks.filter(t => {
+    if (!has(t, all)) return false;
+    if (filter === 'wait') return t.open && waiting && t.column === waiting.name;
+    if (filter === 'open') return t.open;
+    if (filter === 'work') return threadAt(threads, t.url);
+    return true;
+  });
+  if (order === 'date') list.sort((a, b) => b.at - a.at);
+  if (order === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
+  return list;
+}

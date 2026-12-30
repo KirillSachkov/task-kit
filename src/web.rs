@@ -108,7 +108,14 @@ impl Site {
             (Method::Post, "/ask") => {
                 let mut body = String::new();
                 let read = r.as_reader().take(1 << 20).read_to_string(&mut body);
-                let a = read.map_err(anyhow::Error::from).and_then(|_| Ok(serde_json::from_str(&body)?)).and_then(|q| ask::answer(&q)).unwrap_or_else(|e| json!({ "error": format!("{e:#}") }));
+                let a = read.map_err(anyhow::Error::from).and_then(|_| Ok(serde_json::from_str(&body)?)).and_then(|q: Value| {
+                    // The browser key grants the original window actions only.
+                    match q["ask"].as_str() {
+                        Some("look" | "sync" | "here" | "threads" | "task" | "text" | "move" | "done" |
+                            "first" | "reopen" | "off" | "delete" | "start") if q["instructions"].is_null() => ask::answer(&q),
+                        _ => bail!(l!("Unavailable on the web page", "Недоступно на веб-странице")),
+                    }
+                }).unwrap_or_else(|e| json!({ "error": format!("{e:#}") }));
                 let _ = r.respond(text(200, &a.to_string()).with_header(header("Content-Type", "application/json")));
             }
             (Method::Get, path) => match FILES.iter().find(|f| f.0 == path) {

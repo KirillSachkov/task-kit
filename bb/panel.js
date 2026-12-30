@@ -1,6 +1,6 @@
 // BB-only controls. The page owns its navigation and optimistic board;
 // modal drafts live outside its refreshable task and list nodes.
-window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load,threads,take,threadFor}) => {
+window.taskKitPanel = ({state,taskList,decision,L,el,ask,view,go,render,rows,live,say,trouble,load,threads,take,threadFor}) => {
   const current = window.currentThread
   const by = id => document.getElementById(id)
   const button = (label,onclick,kind='plain') => el('button.'+kind,{type:'button',onclick},label)
@@ -31,7 +31,7 @@ window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load
         box.close()
         if (message) say(message)
       } catch(e) {
-        error.textContent=e.message
+        error.textContent=e.message.includes('--public') ? L('Check the public posting box to confirm','Проверь данные и подтверди публикацию флажком') : e.message
       } finally { ok.disabled=cancel.disabled=false }
     },'main')
     const cancel=button(L('Cancel','Отмена'),()=>box.close())
@@ -147,7 +147,12 @@ window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load
       t.stranger && check(L('I have read this outside request and approve it','Я прочитал запрос стороннего автора и разрешаю запуск'),sure)
     ],L('Start','Начать'),async()=>{
       if (!agent.value || (t.stranger&&!sure.checked)) throw Error(L('Check the provider and author','Проверь исполнителя и автора'))
-      const result=await ask('start',{url:t.url,agent:agent.value,instructions:instructions.value,stranger:sure.checked})
+      let result
+      try {
+        result=await ask('start',{url:t.url,agent:agent.value,instructions:instructions.value,stranger:sure.checked})
+      } finally {
+        if(state.url===t.url) await load(t.url)
+      }
       take(result)
       await threads()
       return result.thread?L('Thread started','Тред запущен'):L('Launcher finished. Check the thread.','Команда выполнена. Проверь тред.')
@@ -174,11 +179,25 @@ window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load
         return result.delivery==='queued'?L('Queued in BB','В очереди BB'):L('Sent to BB','Отправлено в BB')
       })
   }
+  function checkDelivery(t,id) {
+    return read(async()=>{
+      const {state:status}=await ask('receipt',{url:t.url,id})
+      const statusText={
+        none:L('No reply from this card yet','Из этой карточки пока не отвечали'),
+        sent:L('BB accepted the message','BB принял сообщение'),
+        failed_exhausted:L('Failed. Open the thread','Ошибка отправки. Открой тред'),
+        failed_retrying:L('BB is retrying','BB повторяет отправку'),
+        check:L('No longer queued. Check the thread','Сообщение вышло из очереди. Проверь тред')
+      }
+      say(statusText[status]??L('Queued in BB','В очереди BB'))
+    })
+  }
   function team(t,items) {
     const role={home:L('Coordinator','Координатор'),job:L('Worker','Исполнитель'),manual:L('Linked','Привязан')}
     return items.map(i=>el('div.person',{},
       button(role[i.role]+' ↗',read(()=>ask('openThread',{id:i.id})),'jump'),live(i),
       el('code',{},i.id),i.state!=='asks the user' && button(L('Reply','Ответить'),()=>message(t,i)),
+      button(L('Delivery','Доставка'),checkDelivery(t,i.id),'jump'),
       button('×',()=>bind(t,i.id,true),'detach')))
   }
 
@@ -221,11 +240,11 @@ window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load
     const connected=items.some(i=>i.id===current)
     const blocked=(whole.blockedBy??[]).some(k=>k.state!=='CLOSED') || whole.count>whole.blockedBy?.length
     const waiting=state.m.columns.find(c=>c.name===task.column)?.role==='waiting'
-    const last=whole.comments.at(-1)
+    const last=decision(whole.comments)
     const notice=el('div.notice')
     if(waiting && last) {
       const doc=new DOMParser().parseFromString(last.text,'text/html')
-      notice.append(el('strong',{},L('Waiting for you','Ждёт тебя')),el('div',{},doc.body.textContent.slice(0,600)))
+      notice.append(el('strong',{},L('Waiting for you','Ждёт тебя')+' · @'+last.author),el('div',{},doc.body.textContent.slice(0,600)))
     }
     const related=(list,kind)=>list.map(u=>el('div.related',{},
       button((u.state==='CLOSED'?'✓ ':'')+u.title,go(u.url),'jump'),
@@ -240,7 +259,16 @@ window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load
       waiting && last && notice,
       blocked && el('div.blocked',{},L('Blocked · resolve dependencies before starting','Запуск заблокирован · есть зависимости')),
       ...team(task,items),
-      group(task.open && !items.length && !blocked && (state.m.agents.length?
+      whole.pendingLaunch && !items.length && button(L('Check previous launch','Проверить прошлый запуск'),()=>{
+        dialog(L('Already started?','Поручение уже передано?'),
+          L('Check BB. Attach the thread if it exists. Only unlock if there is no active assignment.',
+            'Проверь BB. Если тред есть, привяжи его. Снимай блокировку только при отсутствии поручения.'),
+          L('Checked, unlock','Проверил, разблокировать'),async()=>{
+            await ask('clearLaunch',{url:task.url})
+            await load(task.url)
+          })
+      }),
+      group(task.open && !whole.pendingLaunch && !items.length && !blocked && (state.m.agents.length?
         button(L('Delegate','Передать задачу'),()=>dispatch(task),'main'):
         el('small',{},L('Configure the launcher to delegate','Для запуска настрой команду'))),
         !connected && button(current?L('Attach this thread','Привязать этот тред'):L('Attach thread','Привязать тред'),()=>bind(task,current,false)),
@@ -268,12 +296,7 @@ window.taskKitPanel = ({state,L,el,ask,view,go,render,rows,live,say,trouble,load
   by('views').prepend(el('button',{role:'tab','data-view':'list',onclick:view('list')},L('List','Список')))
   const folded=new Set()
   function list(m) {
-    let tasks=m.tasks.filter(t=>t.words.includes(state.words.toLowerCase()))
-    if(filter.value==='wait') tasks=tasks.filter(t=>t.open && m.columns.some(c=>c.role==='waiting'&&c.name===t.column))
-    if(filter.value==='open') tasks=tasks.filter(t=>t.open)
-    if(filter.value==='work') tasks=tasks.filter(t=>threadFor(t.url))
-    if(order.value==='date') tasks.sort((a,b)=>b.at-a.at)
-    if(order.value==='title') tasks.sort((a,b)=>a.title.localeCompare(b.title))
+    const tasks=taskList(m,state.words,filter.value,order.value,state.threads)
     const groups=new Map()
     for(const t of tasks) {
       const key=folder(t.repo)

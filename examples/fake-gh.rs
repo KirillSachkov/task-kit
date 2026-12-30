@@ -104,7 +104,10 @@ fn main() {
             let n = all.iter().filter(|x| x["repo"] == repo).filter_map(|x| x["number"].as_u64()).max().unwrap_or(0) + 1;
             let x = &mut s["issues"][i];
             (x["repo"], x["number"], x["url"], x["card"]) = (repo.into(), n.into(), format!("https://github.com/{repo}/issues/{n}").into(), false.into());
-            done(json!({ "transferIssue": { "issue": issue(x, &all) } }));
+            let url = x["url"].clone();
+            let issues = s["issues"].as_array_mut().unwrap();
+            for child in issues.iter_mut().filter(|x| x["parent"] == all[i]["url"]) { child["parent"] = url.clone(); }
+            done(json!({ "transferIssue": { "issue": issue(&issues[i], issues) } }));
         }
         "Card" => { let i = by(&v["issue"]).unwrap(); s["issues"][i]["card"] = true.into(); done(json!({ "addProjectV2ItemById": { "item": { "id": card(&all[i])["id"] } } })); }
         "Column" | "Off" => {

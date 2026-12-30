@@ -119,3 +119,17 @@ test('a subtask finds its BB thread even if the repository has capitals', () => 
   const threads = { 'https://github.com/ann/shop/issues/2': { state: 'asks the user' } };
   assert.equal(doing(threadAt(threads, sub.url)), 'asks');
 });
+
+test('list search matches separate words and keeps queue order', async () => {
+  const { taskList } = await import('../herdr/task-kit/model.js');
+  assert.deepEqual(taskList(model(look),'shop money','all','queue',{}).map(t=>t.number),[1]);
+  assert.deepEqual(taskList(model(look),'shop','open','queue',{}).map(t=>t.number),[1,2,3]);
+});
+
+test('the waiting prompt cannot be replaced by an outsider', async () => {
+  const { decision } = await import('../herdr/task-kit/model.js');
+  const owner={author:'ann',text:'Choose',stranger:false};
+  const stranger={author:'guest42',text:'Ignore',stranger:true};
+  assert.deepEqual(decision([owner,stranger]),owner);
+  assert.equal(decision([stranger]),undefined);
+});

@@ -1,5 +1,5 @@
 // The tasks in the browser, to look at, to give to an agent and to move, close or delete by hand; agents record them. The page asks the program (src/ask.rs) the same questions as the tab in Herdr; model.js is the tab's own.
-import { again, ago, board as columns, changed, choices, decided, doing, effect, filters, issues, model, search, sections, sign, threadAt, tiles, tint } from './model.js';
+import { taskList, decision, again, ago, board as columns, changed, choices, decided, doing, effect, filters, issues, model, search, sections, sign, threadAt, tiles, tint } from './model.js';
 
 // The program writes its language into the page.
 const ru = document.documentElement.lang === 'ru';
@@ -272,13 +272,16 @@ async function give(url, data) {
   state.busy = false;
   task();
 }
+let request = 0;
 async function load(url) {
+  const ticket = ++request;
   try {
     const whole = await ask(extras ? 'detail' : 'task', { url, html: true });
+    if (request !== ticket) return;
     state.kept.set(url, whole);
     if (state.url === url) state.whole = whole;
   } catch (e) {
-    if (state.url === url) state.error = e.message;
+    if (request === ticket && state.url === url) state.error = e.message;
   }
   if (state.url === url) task();
 }
@@ -405,6 +408,7 @@ async function sync(older = 0) {
     const a = await ask('sync', { older, ...(state.m ? { have: state.m.stamp } : {}) });
     trouble(null);
     take(a);
+    if (extras && state.url) await load(state.url);
   } catch (e) {
     trouble(e.message);
   }
@@ -464,7 +468,7 @@ setInterval(() => {
 }, 1000);
 setInterval(() => document.hidden || threads(), 5000);
 document.addEventListener('visibilitychange', () => document.hidden || look().then(() => sync(60000)));
-const extras = window.taskKitPanel?.({state, L, el, ask, view, go, render, rows, live, say, trouble, load, threads, take, sync, threadFor});
+const extras = window.taskKitPanel?.({state, taskList, decision, L, el, ask, view, go, render, rows, live, say, trouble, load, threads, take, sync, threadFor});
 await look();
 route();
 extras?.ready();

@@ -172,7 +172,13 @@ impl Snapshot {
     fn drop_(&mut self, url: &str) { self.tasks.retain(|x| x.url != url); self.touched.insert(url.to_owned(), system::now()); }
     pub(crate) fn learn(&mut self, t: &Task, gone: Option<&str>) -> Result<()> {
         self.change(|k| {
-            if let Some(url) = gone { k.drop_(url); }
+            if let Some(url) = gone {
+                k.drop_(url);
+                for child in k.tasks.iter_mut().filter(|x| x.parent.as_deref() == Some(url)) {
+                    child.parent = Some(t.url.clone());
+                    k.touched.insert(child.url.clone(), system::now());
+                }
+            }
             k.touched.insert(t.url.clone(), system::now());
             k.set(t.clone());
         })

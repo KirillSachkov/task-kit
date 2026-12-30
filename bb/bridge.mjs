@@ -3,16 +3,11 @@ import { execFile } from 'node:child_process'
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 
-export function threadStates(rows) {
-  const view = linkThreads(rows.map((r,i)=>({...r,id:String(i)})),{})
-  return Object.fromEntries(Object.entries(view).map(([url,{state}])=>[url,{state}]))
-}
-
 export async function reply(q,view,send) {
   const item = view[q.url.toLowerCase()]?.items.find(i=>i.id===q.id)
   if (!item || item.state==='asks the user') throw new Error('Open the thread / Открой тред')
   const result = await send({threadId:q.id,mode:'auto',input:[{type:'text',text:q.body,mentions:[]}]})
-  return {delivery:result.delivery}
+  return {delivery:result.delivery,queueId:result.queuedMessage?.id??null}
 }
 
 const url = z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/i)
@@ -30,6 +25,8 @@ export const prefs = z.strictObject({
 })
 export const question = z.discriminatedUnion('ask', [
   z.strictObject({ask:z.literal('threads')}),
+  z.strictObject({ask:z.literal('clearLaunch'),url}),
+  z.strictObject({ask:z.literal('receipt'),url,id}),
   z.strictObject({ask:z.literal('upload'),url,name:title.regex(/^[^/\\\x00-\x1f]+$/),bytes:z.base64().max(2796204)}),
   z.strictObject({ask:z.enum(['download','forget']),url,file:z.int().positive()}),
   z.strictObject({ask:z.literal('preferences'),value:prefs.optional()}),
@@ -110,4 +107,15 @@ export function linkThreads(rows, links) {
     }
   }
   return view
+}
+
+// A process timeout is ambiguous. Never retry a dispatch automatically,
+// including after a plugin reload. Reconcile or clear the marker explicitly.
+export function launchLock(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS launches (url TEXT PRIMARY KEY)')
+  return {
+    begin: url=>db.prepare('INSERT OR IGNORE INTO launches VALUES (?)').run(url).changes===1,
+    pending: url=>Boolean(db.prepare('SELECT url FROM launches WHERE url=?').get(url)),
+    clear: url=>db.prepare('DELETE FROM launches WHERE url=?').run(url)
+  }
 }

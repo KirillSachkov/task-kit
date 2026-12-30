@@ -573,7 +573,7 @@ fn panel_edit_requires_current_text_and_public_consent() {
 }
 
 #[test]
-fn panel_relations_and_posting() {
+fn panel_blockers_in_both_directions() {
     let p = Place::ready();
     let u = url("shop", 16);
     let other = url("shop", 18);
@@ -584,16 +584,36 @@ fn panel_relations_and_posting() {
     assert_eq!(detail(&other)["blocking"][0]["url"],u);
     relation("blocker",true);
     assert_eq!(detail(&u)["blockedBy"],json!([]));
+}
+
+#[test]
+fn panel_subtasks() {
+    let p = Place::ready();
+    let u = url("shop", 16);
+    let other = url("shop", 18);
+    let detail = |url: &str| p.ask(json!({"ask":"detail","url":url}));
+    let relation = |kind: &str, remove: bool| p.ask(json!({"ask":"relation","kind":kind,"remove":remove,"url":u,"other":other}));
     relation("child",false);
     assert_eq!(detail(&u)["under"][0]["url"],other);
     relation("child",true);
     assert_eq!(detail(&u)["under"],json!([]));
+}
+
+#[test]
+fn panel_records_an_idea_and_a_comment() {
+    let p = Place::ready();
+    let detail = |url: &str| p.ask(json!({"ask":"detail","url":url}));
     let created = p.ask(json!({"ask":"create","project":"shop","title":"Cup","body":"","idea":true}));
     let task = created["url"].as_str().unwrap();
     assert_eq!(detail(task)["task"]["column"],"Ideas");
     p.ask(json!({"ask":"comment","url":task,"body":"Note"}));
     assert_eq!(detail(task)["comments"][0]["text"],"Note");
-    assert!(p.ask(json!({"ask":"transfer","url":task,"project":"site"}))["error"].is_string());
+}
+
+#[test]
+fn panel_public_transfer_needs_consent() {
+    let p = Place::ready();
+    assert!(p.ask(json!({"ask":"transfer","url":url("home",7),"project":"site"}))["error"].is_string());
 }
 
 #[cfg(unix)]
@@ -624,4 +644,40 @@ fn panel_exposes_only_its_board_fields_and_pull_request_checks() {
     assert_eq!(d["due"],"2026-12-31");
     assert_eq!(d["priority"],"High");
     assert_eq!(d["changes"][0]["checks"],"SUCCESS");
+}
+
+#[test]
+fn panel_never_puts_a_card_beside_its_parent() {
+    let p=Place::ready();
+    let q=json!({"ask":"relation","kind":"child","url":url("home",4),"other":url("home",7),"remove":false});
+    assert!(p.ask(q.clone())["error"].is_string());
+    assert_eq!(p.there("home",7)["parent"],Value::Null);
+    p.ok(&["off","home#7"]);
+    assert_eq!(p.ask(q)["url"],url("home",4));
+}
+
+#[test]
+fn panel_transfer_keeps_children() {
+    let p = Place::ready();
+    p.ok(&["list"]);
+    let moved = p.ask(json!({"ask":"transfer","url":url("shop",12),"project":"home"}));
+    let detail = p.ask(json!({"ask":"detail","url":moved["url"]}));
+    assert_eq!(detail["under"].as_array().unwrap().len(),3);
+    assert_eq!(p.seen(moved["url"].as_str().unwrap())["total"],3);
+    assert_eq!(p.seen(&url("shop",14))["parent"], moved["url"]);
+}
+
+#[test]
+fn the_web_key_does_not_authorize_bb_publication() {
+    use std::{io::{Read, Write}, net::TcpStream};
+    let p = Place::ready();
+    let at = p.ok(&["open", "--print"]);
+    let (port, key) = at.trim().strip_prefix("http://127.0.0.1:").unwrap().split_once("/?key=").unwrap();
+    let body = json!({"ask":"comment","url":url("shop",12),"body":"Note"}).to_string();
+    let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+    write!(stream, "POST /ask HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: task-kit-{port}={key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    p.ok(&["stop"]);
+    assert!(answer.contains("\"error\""));
 }

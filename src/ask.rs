@@ -53,7 +53,11 @@ pub fn answer(q: &Value) -> Result<Value> {
             }
             if t.id == u.id { bail!(l!("Choose another task", "Выбери другую задачу")) }
             let child = match word(q,"kind") { Some("child") => true, Some("blocker") => false, _ => bail!("kind") };
-            github::relation(&t.id,&u.id,child,q["remove"].as_bool().context("remove")?)?;
+            let remove = q["remove"].as_bool().context("remove")?;
+            if child && !remove && u.card.is_some() {
+                bail!(l!("Take the subtask off the board before linking it", "Сначала сними будущую подзадачу с доски"))
+            }
+            github::relation(&t.id,&u.id,child,remove)?;
             for item in [t,u] {
                 let (new,_) = tasks::fresh(k,&item.repo,item.number)?;
                 k.learn(&new,None)?;
