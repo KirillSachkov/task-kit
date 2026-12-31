@@ -8,9 +8,9 @@ This repository is written for everybody. Code, tests, pictures and commits use 
 
 | Task | Start here |
 | --- | --- |
-| Project changes and delivery | [Project settings](docs/agents/project-settings.md). After compaction reread the settings, `pipeline` and the Issue |
-| Discuss or plan a change | [Glossary and decisions](docs/agents/domain.md) |
-| Tasks, specs, ideas and status changes | [Issue tracker](docs/agents/issue-tracker.md) and [local labels](docs/agents/triage-labels.md) |
+| Implement, resume, merge or release | `pipeline` and [project settings](docs/agents/project-settings.md). After compaction reread both and the Issue |
+| Discuss or plan a change | [Glossary and decisions](docs/agents/domain.md). For a plan use `plan` |
+| Tasks, specs, ideas and status changes | [Issue tracker](docs/agents/issue-tracker.md) and [local labels](docs/agents/triage-labels.md). Use `define-task` for task and spec content |
 | Change these instructions or a skill | `writing-for-agents`. Skills in `.agents/skills` are copies from the library: change them with `skill-library`. `skill/work-tasks` is a part of this program and is changed here |
 
 ## Where things are
